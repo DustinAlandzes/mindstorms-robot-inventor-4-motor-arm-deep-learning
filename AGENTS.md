@@ -1,0 +1,77 @@
+# AGENTS.md
+
+## Project
+
+- This repo contains a Pybricks Python port of a Mindstorms Robot Inventor 4-motor arm controller.
+- The main program is `gyro/gyro.py`.
+- `gyro/hub_diagnostics.py` is a short hardware diagnostics script for checking hub state, IMU, motors, and the color sensor.
+- `test.py` is a minimal known-good BLE deployment test.
+
+## Environment
+
+- Python is expected to run from the local virtual environment: `.venv`.
+- Validate Python syntax with:
+
+```zsh
+source .venv/bin/activate && python -m py_compile gyro/gyro.py gyro/hub_diagnostics.py
+```
+
+## Run Commands
+
+- Preferred development launcher from the repo root:
+
+```zsh
+./run_gyro.sh
+```
+
+- Direct run command:
+
+```zsh
+source .venv/bin/activate && pybricksdev run ble --stay-connected --name "Pybricks Hub" gyro/gyro.py
+```
+
+- Diagnostics command:
+
+```zsh
+cd gyro
+pybricksdev run ble --name "Pybricks Hub" hub_diagnostics.py
+```
+
+## Known BLE Quirk
+
+- On macOS, the first BLE connection attempt may fail with `bleak.exc.BleakError: disconnected` before the script is uploaded.
+- This is not caused by `gyro/gyro.py`; it happens during CoreBluetooth service discovery.
+- `run_gyro.sh` works around this by retrying the first failed connection once.
+- If BLE is flaky, an immediate retry is usually more useful than changing the robot code.
+
+## Current Robot Behavior
+
+- Port A is the lift motor and is intentionally initialized with `Direction.COUNTERCLOCKWISE`.
+- The lift mapping currently uses `clamp(pitch, -20, 50) * -3`.
+- The turntable uses yaw limited to `[-90, 90]` and maps to motor B with `yaw * -3`.
+- The wrist uses a nonlinear roll response: `roll * abs(roll) * 180` on motor D.
+- The claw uses the color sensor reflection reading on port C and maps it to motor F.
+- The program stops cleanly when the hub Bluetooth button is pressed.
+
+## Motion Tuning Notes
+
+- Continuous control works better with `motor.run_target(..., wait=False)` than `track_target()` for this project.
+- Removing `round()` from target updates reduced quantization jitter.
+- The control loop reads heading, tilt, and reflection once per cycle before updating all motors.
+- Hardware feel still needs real-robot validation; `py_compile` only checks syntax.
+
+## Useful Troubleshooting
+
+- If the robot behavior seems wrong, first confirm the hub is healthy with `gyro/hub_diagnostics.py`.
+- The last known-good diagnostics output showed:
+  - `reset_reason: 0`
+  - `imu_ready: True`
+  - motors and color sensor responding normally
+- If a run appears stuck during startup, check whether the controller is actually flat enough for IMU calibration.
+- If redeploys are awkward, avoid `--no-wait` during normal iteration because it leaves the control loop running on the hub.
+
+## Review Follow-up
+
+- One remaining review concern is that startup waits in `initialize_arm()` do not currently have a dedicated abort path.
+- Do not add an automatic timeout casually; that could bypass IMU calibration and make control behavior worse.
+- If this area is changed later, prefer a manual abort path during startup over an auto-continue timeout.
