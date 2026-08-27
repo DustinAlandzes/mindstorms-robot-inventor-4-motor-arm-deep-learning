@@ -1,0 +1,18 @@
+# 4-Motor Robot Arm
+
+## Usage
+
+
+## Description
+The robot initializes its motors, calibrates its orientation, and then continuously updates the arm, wrist, lift, and claw positions based on gyro and light sensor data while giving audible feedback during setup.
+
+The robot sets motor speeds and acceleration for the main and auxiliary motors at startup
+It centers the arm and opens the claw before starting operation
+A loop broadcasts an “Update” event every 0.05 seconds to drive real‑time control
+The robot listens for the “Update” broadcast and reads yaw, pitch, and roll from the gyro sensor
+Yaw is limited to ±90 degrees and drives a turntable motor proportionally to the measured angle
+Pitch is constrained between –50 and 20 degrees to avoid mechanical limits and drives a lift motor accordingly
+Roll is scaled to a 0–1 range with a nonlinear response that increases wrist rotation; the wrist motor is moved to a position based on the squared roll value
+The light sensor on port C is used to set the claw position by scaling reflectivity to a motor position between 50 and 90
+The robot provides audible beeps to indicate calibration stages and to signal when orientation is zeroed
+All movements are performed at a fixed speed of 100, with the robot operating in parallel stacks for responsiveness
