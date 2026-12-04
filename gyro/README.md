@@ -16,3 +16,5 @@ Roll is scaled to a 0–1 range with a nonlinear response that increases wrist r
 The light sensor on port C is used to set the claw position by scaling reflectivity to a motor position between 50 and 90
 The robot provides audible beeps to indicate calibration stages and to signal when orientation is zeroed
 All movements are performed at a fixed speed of 100, with the robot operating in parallel stacks for responsiveness
+
+Note: the actual code in `gyro.py` clamps pitch to -20..50 (not -50..20 as described above) and maps it to the lift motor with `pitch * -3`.
