@@ -22,6 +22,7 @@ ROLL_SCALE = 90
 WRIST_GAIN = 180
 CLAW_SCALE = 0.7
 CLAW_OFFSET = -50
+CLAW_INIT_ANGLE = 310  # hub claw angle after initialize_arm(); the sim frame is this minus 360
 
 ACTION_NAMES = ("turntable_B", "lift_A", "wrist_D", "claw_F")
 

@@ -110,16 +110,47 @@ def gyro_const(name):
     return float(re.search(rf"^{name}\s*=\s*(-?[\d.]+)", GYRO, re.M).group(1))
 
 
+def _norm(text):
+    return re.sub(r"\s+", "", text)
+
+
 def test_mapping_constants_match_gyro_py():
+    g = _norm(GYRO)
     assert tm.DEFAULT_SPEED == gyro_const("DEFAULT_SPEED")
     assert tm.DEFAULT_ACCELERATION == gyro_const("DEFAULT_ACCELERATION")
     assert tm.UPDATE_INTERVAL_MS == gyro_const("UPDATE_INTERVAL_MS")
-    assert f"clamp(hub.imu.heading(), -{tm.YAW_LIMIT}, {tm.YAW_LIMIT})" in GYRO
-    assert f"set_target(motor_b, yaw * {tm.TURNTABLE_GAIN})" in GYRO
-    assert f"clamp(pitch, {tm.PITCH_MIN}, {tm.PITCH_MAX}) * {tm.LIFT_GAIN}" in GYRO
-    assert f"clamp(roll_angle / {tm.ROLL_SCALE}, -1, 1)" in GYRO
-    assert f"roll * abs(roll) * {tm.WRIST_GAIN}" in GYRO
-    assert f"reflection * {tm.CLAW_SCALE} - {-tm.CLAW_OFFSET}" in GYRO
+    assert _norm(f"clamp(hub.imu.heading(), -{tm.YAW_LIMIT}, {tm.YAW_LIMIT})") in g
+    assert _norm(f"set_target(motor_b, yaw * {tm.TURNTABLE_GAIN})") in g
+    assert _norm(f"clamp(pitch, {tm.PITCH_MIN}, {tm.PITCH_MAX}) * {tm.LIFT_GAIN}") in g
+    assert _norm(f"clamp(roll_angle / {tm.ROLL_SCALE}, -1, 1)") in g
+    assert _norm(f"roll * abs(roll) * {tm.WRIST_GAIN}") in g
+    assert _norm(f"reflection * {tm.CLAW_SCALE} - {-tm.CLAW_OFFSET}") in g
+    assert _norm(f"nearest_wrapped_target(motor_f, {tm.CLAW_INIT_ANGLE})") in g
+
+
+def test_nearest_wrapped_target_matches_gyro_py():
+    import ast
+
+    fn = next(
+        n
+        for n in ast.parse(GYRO).body
+        if isinstance(n, ast.FunctionDef) and n.name == "nearest_wrapped_target"
+    )
+    ns = {"Motor": object}
+    exec(compile(ast.Module([fn], []), "gyro.py", "exec"), ns)
+
+    class FakeMotor:
+        def __init__(self, angle):
+            self._angle = angle
+
+        def angle(self):
+            return self._angle
+
+    for current in (-400, -50, 0, 310, 380, 700):
+        for target in (-50, 0, 20, 179, 310, 500):
+            assert tm.nearest_wrapped_target(current, target) == pytest.approx(
+                ns["nearest_wrapped_target"](FakeMotor(current), target)
+            )
 
 
 def test_mapping_values():

@@ -47,6 +47,12 @@ The expert (`sim/scripted_expert.py`) picks hand poses (yaw, pitch, roll, reflec
 `sim/teleop_mapping.py`, a pure-python port of `gyro/gyro.py`. `tests/test_sim.py` parses `gyro.py` so
 the port cannot drift silently.
 
+Limits:
+
+- The LeRobotDataset export (`export_lerobot`) is experimental. It was never run, the import path and `create` signature vary by lerobot version, it drops `environment_state`, and it will fail if the output directory already exists. Pin a lerobot version and test before relying on it.
+- Camera and pixel paths (`--images`, `pixels*` observations) had no passing run where this was written (no offscreen GL). Run `MUJOCO_GL=egl pytest tests/test_sim.py -k rendering` first.
+- The expert always passes roll 0, so the wrist action is constant (0) in every demo. Policies trained on them show nothing about wrist control. Block placement is also narrow and the expert is unimodal.
+
 ## Modelling assumptions
 
 The build instructions give no CAD data, so these are estimates:
@@ -56,7 +62,7 @@ The build instructions give no CAD data, so these are estimates:
 | Turntable | 3:1 reduction. Table angle = motor B / 3, +-90 deg (matches the `yaw * -3` mapping and the +-90 yaw clamp). |
 | Lift | 3:1. Shoulder joint = motor A / 3, elevation = -joint, so pitch -20..50 deg maps to elevation -20..50 deg. |
 | Wrist | 1:1, +-180 deg roll of the gripper about the arm axis. |
-| Claw | Motor F -50 (open) .. 20 (closed) deg, mapped linearly to 0..25 mm per-finger travel. The code wraps this range with `nearest_wrapped_target`, the sim uses it unwrapped. Open/closed direction is a guess. |
+| Claw | Motor F -50 (open) .. 20 (closed) deg, mapped linearly to 0..25 mm per-finger travel. The code wraps this range with `nearest_wrapped_target`, the sim uses it unwrapped. Open/closed direction is a guess. On hardware, `initialize_arm()` leaves the claw near 310..380, so subtract 360 from real claw angles before mixing with sim data. |
 | Geometry | Shoulder 0.12 m above table, upper arm 0.22 m, gripper centre 0.28 m from shoulder. Block 30x30x40 mm, 20 g. |
 | Compliance | Position actuators with finite gain, joint damping and armature stand in for LEGO backlash and flex. Not fitted to hardware. |
 | Zero pose | Arm horizontal, as the build guide requires at the motor zero positions. |
