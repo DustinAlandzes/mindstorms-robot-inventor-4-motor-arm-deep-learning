@@ -4,6 +4,7 @@
 
 - This repo contains a Pybricks Python port of a Mindstorms Robot Inventor 4-motor arm controller.
 - The main program is `gyro/gyro.py`.
+- `pipeline_config.zsh` holds `LEGO_FPS` (default 20), the shared control rate sourced by `record.sh` (`--dataset.fps`) and `rollout.sh` (`--fps`). Keep it equal to the fps the training dataset was recorded at and below the hub loop rate (`UPDATE_INTERVAL_MS` in `gyro/gyro.py`).
 - `gyro/hub_diagnostics.py` is a short hardware diagnostics script for checking hub state, IMU, motors, and the color sensor.
 - `test.py` is a minimal known-good BLE deployment test.
 
