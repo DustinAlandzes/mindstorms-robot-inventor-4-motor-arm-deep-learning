@@ -50,7 +50,11 @@ class FakeSharedTransport:
         self.latest_observation = dict(latest_action if latest_observation is None else latest_observation)
         self.is_connected = True
         self.released = False
+        self.has_telemetry = True
         self.write_calls: list[dict[str, float]] = []
+
+    def has_observation(self) -> bool:
+        return self.has_telemetry
 
     def read_latest_action(self) -> dict[str, float]:
         return dict(self.latest_action)
@@ -202,5 +206,29 @@ class FourMotorLegoArmTests(unittest.TestCase):
         robot.send_action(shared_action)
 
         self.assertEqual(fake_transport.write_calls, [shared_action])
+
+        robot.disconnect()
+
+    @patch("lerobot_robot_4_motor_lego_arm.four_motor_lego_arm._get_pybricks_transport")
+    def test_pybricks_mode_does_not_echo_action_before_first_telemetry(self, get_transport) -> None:
+        action = {
+            "base_pan.pos": 21.0,
+            "shoulder_tilt.pos": 22.0,
+            "wrist_roll.pos": 23.0,
+            "gripper.pos": 24.0,
+        }
+        fake_transport = FakeSharedTransport(action, latest_observation=dict.fromkeys(action, 0.0))
+        fake_transport.has_telemetry = False
+        get_transport.return_value = fake_transport
+
+        robot = FourMotorLegoArm(FourMotorLegoArmConfig(command_mode="packet_write"))
+        robot.connect()
+        robot.send_action(action)
+
+        self.assertEqual(robot.get_observation(), dict.fromkeys(action, 0.0))
+
+        fake_transport.has_telemetry = True
+        fake_transport.latest_observation = {key: value + 1.0 for key, value in action.items()}
+        self.assertEqual(robot.get_observation(), fake_transport.latest_observation)
 
         robot.disconnect()
