@@ -75,3 +75,13 @@ pybricksdev run ble --name "Pybricks Hub" hub_diagnostics.py
 - One remaining review concern is that startup waits in `initialize_arm()` do not currently have a dedicated abort path.
 - Do not add an automatic timeout casually; that could bypass IMU calibration and make control behavior worse.
 - If this area is changed later, prefer a manual abort path during startup over an auto-continue timeout.
+
+## Simulation
+
+- `sim/` is a MuJoCo + Gymnasium model of the arm (`LegoArm4Motor-v0`). It is separate from the hub code and never imports `pybricks`.
+- `sim/teleop_mapping.py` mirrors the mapping in `gyro/gyro.py`. If you change the mapping constants in `gyro.py`, update it; `tests/test_sim.py` fails on drift.
+- Install with `pip install -r requirements-sim.txt` (not `requirements.txt`, which is a macOS-only freeze).
+- Tests: `source .venv/bin/activate && python -m pytest tests -q`. Rendering tests skip without offscreen GL (`MUJOCO_GL=egl` or `osmesa`).
+- Record scripted demos: `python -m sim.record_demos --episodes 2 --out outputs/demos`.
+- See `sim/README.md` for assumptions and `docs/WHY_IT_FAILED.md` for the failure analysis.
+
