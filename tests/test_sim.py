@@ -352,3 +352,24 @@ def test_real_schema_rendering_default_size():
     assert obs["observation.state"].shape == (4,) and obs["observation.state"].dtype == np.float32
     assert env.observation_space.contains(obs)
     env.close()
+
+
+def test_sim_effective_lag_is_near_measured_real_lag():
+    """A step in the base target should show up in the state about 3 to 4 frames later."""
+    env = gym.make("LegoArm4Motor-lerobot-v0", obs_type="state")
+    env.reset(seed=0)
+    hold = np.zeros(4, dtype=np.float32)
+    hold[3] = -50.0
+    for _ in range(5):
+        env.step(hold)
+    step_action = hold.copy()
+    step_action[0] = 30.0
+    first_move = None
+    for t in range(1, 15):
+        obs, *_ = env.step(step_action)
+        if first_move is None and abs(float(obs["observation.state"][0])) >= 1.0:
+            first_move = t
+    assert first_move is not None
+    # Measured: mean |action - state| is smallest at 3 to 4 frames. The first visible
+    # movement is expected a little before that, once the latency and hub hold have passed.
+    assert 2 <= first_move <= 7, first_move

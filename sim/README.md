@@ -109,6 +109,7 @@ Limits:
 
 - The LeRobotDataset export (`export_lerobot`) is experimental. It was never run, the import path and `create` signature vary by lerobot version, it drops `environment_state`, and it will fail if the output directory already exists. Pin a lerobot version and test before relying on it.
 - Camera and pixel paths (`--images`, `pixels*` observations) had no passing run where this was written (no offscreen GL). Run `MUJOCO_GL=egl pytest tests/test_sim.py -k rendering` first.
+- The gripper has no stall. The modeled claw angle follows the commanded target (up to 20) even when the fingers touch the block, while the real state tops out near 13 when gripping. A policy trained in sim therefore never sees the permanent gripper action-state gap described in `docs/WHY_IT_FAILED.md` section E.
 - The expert always passes roll 0, so the wrist action is constant (0) in every demo. Policies trained on them show nothing about wrist control. Block placement is also narrow and the expert is unimodal.
 
 ## Modelling assumptions

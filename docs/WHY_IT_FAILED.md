@@ -6,23 +6,26 @@ The repo does contain a full pipeline: hub teleop and streaming (`gyro/gyro.py`)
 
 Short answer, most likely cause first:
 
-1. The policy that was trained is ACT, not diffusion or flow matching, and it was trained for 0.66 epochs.
+1. If `train.sh` was run with its defaults, the policy is ACT (not diffusion or flow matching) trained for 0.66 epochs. No training output is in the repo, so this is inferred from the script defaults (see A).
 2. The dataset is 10 episodes.
 3. Record, train and rollout run at different rates and through different hub programs.
-4. The action labels are a lagged, partly constant teleop signal.
+4. The action labels are a lagged teleop signal with a near-binary gripper and an unused wrist.
 
 "Measured" below means computed from the dataset by `scripts/analyze_dataset.py` or read from a file. "Inference" means a reasoned guess I could not test without the hardware.
 
 Reproduce the numbers: `../analysis_venv/bin/python scripts/analyze_dataset.py` (needs pandas and pyarrow).
 
-## A. Training was a smoke test, and it was ACT (measured)
+## A. Training was probably a smoke test, and it was probably ACT (inferred from `train.sh` defaults)
 
-- `train.sh` defaults: `POLICY_TYPE=act`, `TRAIN_STEPS=500`, `BATCH_SIZE=4`, output dir suffix `_smoke`, job name `lego_act_smoke_10ep_v2`.
+No checkpoint, log or `outputs/train` directory exists in the repo, so I cannot confirm what command was actually run. Everything below holds only if `train.sh` ran with no environment overrides. The `_smoke` job name makes that the most likely case. If you ran something else, send me the command or the wandb log and this section should be corrected.
+
+
+- What `train.sh` does by default (read from the file): `POLICY_TYPE=act`, `TRAIN_STEPS=500`, `BATCH_SIZE=4`, output dir suffix `_smoke`, job name `lego_act_smoke_10ep_v2`.
 - 500 steps x batch 4 = 2000 samples = 0.66 epoch of the 3037 frames. The policy saw each frame less than once on average.
 - `SAVE_FREQ=0`, `EVAL_SPLIT=0.0`, `EVAL_STEPS=0`: no validation split and no periodic checkpoints. There was no way to see overfitting or underfitting.
-- ACT in LeRobot is normally trained for tens of thousands of steps (the LeRobot default is 100k steps at batch size 8).
-- The diffusion or flow matching policy requested in the goal was never trained. `POLICY_TYPE` was never set to `diffusion` (or a flow matching policy such as `pi0`/`smolvla`). Any conclusion about those methods is untested.
-- **Fix:** train at least 50k to 100k steps with `STEPS=100000 BATCH_SIZE=8 SAVE_FREQ=10000`, hold out 1 to 2 episodes (`EVAL_SPLIT`), and plot the loss. Then try `POLICY_TYPE=diffusion`.
+- ACT in LeRobot is normally trained for tens of thousands of steps. From memory, the LeRobot default is 100k steps at batch size 8 and ACT `chunk_size=100`. I could not check these against a pinned version because `lerobot` is not installed in `.venv`; verify them against the version you use.
+- Under the default run, the diffusion or flow matching policy requested in the goal was never trained. Nothing in the repo shows `POLICY_TYPE` set to `diffusion` (or a flow matching policy such as `pi0`/`smolvla`). Any conclusion about those methods is untested.
+- **Fix:** train at least 50k to 100k steps with `TRAIN_STEPS=100000 BATCH_SIZE=8 SAVE_FREQ=10000`, hold out 1 to 2 episodes (`EVAL_SPLIT`; `train.sh` forwards it as `--dataset.eval_split` together with `--eval_steps`, flags I could not confirm exist in your lerobot version), and plot the loss. Then try `POLICY_TYPE=diffusion`.
 
 ## B. Too little data (measured)
 
@@ -40,7 +43,7 @@ Reproduce the numbers: `../analysis_venv/bin/python scripts/analyze_dataset.py` 
 | Hub teleop loop (`gyro.py`) | at most 20 Hz (`wait(UPDATE_INTERVAL_MS=50)`) | `gyro/gyro.py:10` and `:161` |
 | Policy rollout | 15 Hz | `rollout.sh` `ROLLOUT_FPS=15` |
 
-- The hub produces a new action at most every 50 ms, but the dataset samples at 30 Hz. In the data, 34.8% of consecutive action rows are identical (repeated hub values), and 55.1% of consecutive state rows are identical (includes stationary periods).
+- The hub produces a new action at most every 50 ms, but the dataset samples at 30 Hz. In the data, 34.8% of consecutive action rows are identical. This is about what a 30 fps recorder sampling a 20 Hz signal produces (one repeat in three), so it comes mostly from this rate mismatch and is not a separate sign of a constant label, and 55.1% of consecutive state rows are identical (includes stationary periods).
 - Rollout runs at half the training rate. With ACT's default `chunk_size=100`, one chunk covers 3.3 s of demonstration time but 6.7 s of wall time at 15 fps, so the arm moves at half speed and runs 100 steps open loop. `ROLLOUT_DURATION=15` is also longer than any demo (8.5 to 11.9 s).
 - **Fix:** run rollout at the dataset fps (`ROLLOUT_FPS=30`), and stream hub state at a rate at or above the control rate. Shorten the action chunk (for example 20 to 30 steps) so the policy re-plans.
 
@@ -55,8 +58,8 @@ Reproduce the numbers: `../analysis_venv/bin/python scripts/analyze_dataset.py` 
 ## E. The action labels are weak (measured)
 
 - Action is a teleop target (hand pose mapped by `compute_target_packet`), not a measured pose. The target for the claw is `reflection * 0.7 - 50` from a color sensor reading.
-- Gripper action is effectively binary: -50.0 in 2083 frames and 20.0 in 834 frames (96% of 3037), 38 unique values in total. Gripper state never exceeds 13.0, because the block stops the fingers. The mean |action - state| for the gripper is 8.94 and does not shrink with lag (6.35 at lag 9), so the gap is permanent while gripping.
-- `wrist_roll.pos` was effectively unused. Action std is 1.00 (range -0.21 to 6.88) and state std is 0.65 (range -1 to 3). The mean |action - state| of 1.01 is the same at every lag, which means a constant offset, not motion. ACT normalizes each dimension by `stats.json` mean and std, so this joint is rescaled to unit variance and its noise is amplified to look like signal. `stats.json` action std: [43.31, 34.95, 1.00, 31.46].
+- Gripper action is effectively binary: -50.0 in 2083 frames and 20.0 in 834 frames (96% of 3037), 38 unique values in total. Gripper state never exceeds 13.0. The mean |action - state| for the gripper is 8.94 and shrinks only slowly with lag (8.94 at lag 0 to 6.35 at lags 9 and 10, then rising again). It stays large at its best lag, so a gap remains. A plausible mechanism is the block stopping the fingers, but the data only shows that state is capped near 13 when the action is 20.
+- `wrist_roll.pos` was effectively unused. Action std is 1.00 (range -0.21 to 6.88) and state std is 0.65 (range -1 to 3). The mean |action - state| of 1.01 is the same at every lag. The wrist state takes only the values -1 to 3 (counts: -1: 2, 0: 659, 1: 1840, 2: 503, 3: 33) and its correlation with the wrist action is -0.16, so neither signal follows the other. A constant offset, a deadband or a unit mismatch would all give this. I did not find which one. ACT normalizes each dimension by `stats.json` mean and std, so this joint is rescaled to unit variance and its small variation is amplified to look like signal (inference). `stats.json` action std: [43.31, 34.95, 1.00, 31.46].
 - State values are integers (`motor.angle()`), so all of the state is quantized to 1 degree (checked: every value is an integer).
 - **Fix:** drop the wrist from the action space (or give it a real range), and use a leader arm or a smoother gripper signal. Record the motor-space target, which is what is already stored.
 

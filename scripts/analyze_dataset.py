@@ -18,7 +18,7 @@ except ImportError as exc:  # pragma: no cover
     raise SystemExit(f"scripts/analyze_dataset.py needs pandas, pyarrow and numpy: {exc}")
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[1] / "outputs" / "lego_block_dataset_v2"
-LAGS = range(10)
+LAGS = range(20)
 
 
 def load(root: Path):
@@ -74,6 +74,12 @@ def main() -> int:
             if j not in best or v < best[j][1]:
                 best[j] = (lag, v)
     print("best lag per joint:", {names[j]: best[j][0] for j in best})
+
+    print("\n== wrist_roll detail ==")
+    w_a, w_s = act[:, 2], st[:, 2]
+    print(f"wrist state value counts: {dict(zip(*[x.tolist() for x in np.unique(w_s, return_counts=True)]))}")
+    print(f"wrist action mean={w_a.mean():.3f} state mean={w_s.mean():.3f} mean(a-s)={np.mean(w_a - w_s):.3f}")
+    print(f"corr(wrist action, wrist state)={np.corrcoef(w_a, w_s)[0, 1]:.3f}")
 
     print("\n== repeated rows (consecutive, same episode) ==")
     same_ep = ep[1:] == ep[:-1]
