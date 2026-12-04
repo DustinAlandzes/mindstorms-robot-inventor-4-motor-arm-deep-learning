@@ -1,0 +1,82 @@
+from __future__ import annotations
+
+import struct
+from dataclasses import dataclass
+from typing import Final, Literal, Mapping, SupportsFloat
+
+JointActionKey = Literal[
+    "base_pan.pos",
+    "shoulder_tilt.pos",
+    "wrist_roll.pos",
+    "gripper.pos",
+]
+
+JOINT_NAMES: Final[tuple[str, str, str, str]] = (
+    "base_pan",
+    "shoulder_tilt",
+    "wrist_roll",
+    "gripper",
+)
+LEGACY_ACTION_KEYS: Final[tuple[str, str, str, str]] = JOINT_NAMES
+ACTION_KEYS: Final[tuple[JointActionKey, JointActionKey, JointActionKey, JointActionKey]] = (
+    "base_pan.pos",
+    "shoulder_tilt.pos",
+    "wrist_roll.pos",
+    "gripper.pos",
+)
+PACKET_FORMAT: Final[str] = "!ffff"
+PACKET_SIZE: Final[int] = struct.calcsize(PACKET_FORMAT)
+
+
+def canonicalize_action(action: Mapping[str, SupportsFloat]) -> dict[JointActionKey, float]:
+    normalized: dict[JointActionKey, float] = {}
+    missing: list[str] = []
+
+    for canonical_key, legacy_key in zip(ACTION_KEYS, LEGACY_ACTION_KEYS):
+        if canonical_key in action:
+            normalized[canonical_key] = float(action[canonical_key])
+        elif legacy_key in action:
+            normalized[canonical_key] = float(action[legacy_key])
+        else:
+            missing.append(canonical_key)
+
+    if missing:
+        raise KeyError(f"Missing required LEGO arm action keys: {missing}")
+
+    return normalized
+
+
+@dataclass(frozen=True)
+class JointPacket:
+    base_pan: float = 0.0
+    shoulder_tilt: float = 0.0
+    wrist_roll: float = 0.0
+    gripper: float = 0.0
+
+    @classmethod
+    def from_action_dict(cls, action: Mapping[str, SupportsFloat]) -> JointPacket:
+        normalized = canonicalize_action(action)
+        return cls(*(normalized[key] for key in ACTION_KEYS))
+
+    @classmethod
+    def from_bytes(cls, payload: bytes) -> JointPacket:
+        if len(payload) != PACKET_SIZE:
+            raise ValueError(f"Expected a {PACKET_SIZE}-byte packet, got {len(payload)} bytes.")
+        return cls(*struct.unpack(PACKET_FORMAT, payload))
+
+    def to_action_dict(self) -> dict[JointActionKey, float]:
+        return {
+            "base_pan.pos": self.base_pan,
+            "shoulder_tilt.pos": self.shoulder_tilt,
+            "wrist_roll.pos": self.wrist_roll,
+            "gripper.pos": self.gripper,
+        }
+
+    def to_bytes(self) -> bytes:
+        return struct.pack(
+            PACKET_FORMAT,
+            self.base_pan,
+            self.shoulder_tilt,
+            self.wrist_roll,
+            self.gripper,
+        )

@@ -1,0 +1,12 @@
+lerobot-record \
+  --teleop.type=lego_teleop \
+  --teleop.transport=pybricks_ble \
+  --robot.type=4_motor_lego_arm \
+  --robot.transport=pybricks_ble \
+  --robot.command_mode=observe_only \
+  --robot.cameras="{ front: {type: opencv, index_or_path: 0, backend: 1200, width: 640, height: 480, fps: 30}}" \
+  --dataset.repo_id=local/lego_block_dataset_v2 \
+  --dataset.root=outputs/lego_block_dataset_v2 \
+  --dataset.push_to_hub=false \
+  --dataset.num_episodes=10 \
+  --dataset.single_task="Pick up the LEGO block and place it in the target area."

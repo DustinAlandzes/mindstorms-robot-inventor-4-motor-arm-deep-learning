@@ -1,0 +1,129 @@
+from pybricks.hubs import PrimeHub  # type: ignore[import-not-found]
+from pybricks.parameters import Button, Color, Direction, Port  # type: ignore[import-not-found]
+from pybricks.pupdevices import Motor  # type: ignore[import-not-found]
+from pybricks.tools import wait  # type: ignore[import-not-found]
+import micropython  # type: ignore[import-not-found]
+import ustruct  # type: ignore[import-not-found]
+from usys import stdin, stdout  # type: ignore[import-not-found]
+
+DEFAULT_SPEED = 1000
+DEFAULT_ACCELERATION = 800
+PACKET_SIZE = 16
+OBSERVATION_PACKET_TYPE = b"O"
+
+
+def set_motor_limits(motor: Motor) -> None:
+    motor.control.limits(DEFAULT_SPEED, DEFAULT_ACCELERATION)
+
+
+def set_target(motor: Motor, target: float, speed: int = DEFAULT_SPEED) -> None:
+    motor.run_target(speed, target, wait=False)
+
+
+def nearest_wrapped_target(motor: Motor, target: float) -> float:
+    current = motor.angle()
+    delta = ((target - current + 180) % 360) - 180
+    return current + delta
+
+
+def wrap_angle(angle: float) -> float:
+    return ((angle + 180) % 360) - 180
+
+
+def stop_all_motors() -> None:
+    motor_a.stop()
+    motor_b.stop()
+    motor_d.stop()
+    motor_f.stop()
+
+
+def stop_requested() -> bool:
+    return Button.BLUETOOTH in hub.buttons.pressed()
+
+
+def read_exactly(size: int) -> bytes | None:
+    buffer = bytearray()
+    while len(buffer) < size and not stop_requested():
+        chunk = stdin.buffer.read(size - len(buffer))
+        if not chunk:
+            wait(10)
+            continue
+        buffer.extend(chunk)
+
+    if len(buffer) != size:
+        return None
+
+    return bytes(buffer)
+
+
+def initialize_arm() -> None:
+    for motor in (motor_a, motor_b, motor_d, motor_f):
+        set_motor_limits(motor)
+
+    motor_b.run_target(DEFAULT_SPEED, 0, wait=False)
+    motor_a.run_target(DEFAULT_SPEED, 0, wait=False)
+    motor_d.run_target(DEFAULT_SPEED, 0, wait=False)
+
+    while not motor_a.done() or not motor_b.done() or not motor_d.done():
+        wait(10)
+
+    motor_b.reset_angle(0)
+    motor_a.reset_angle(0)
+    motor_d.reset_angle(0)
+    motor_f.run_target(DEFAULT_SPEED, nearest_wrapped_target(motor_f, 310))
+
+
+def apply_targets(base: float, shoulder: float, wrist: float, gripper: float) -> None:
+    set_target(motor_b, base)
+    set_target(motor_a, shoulder)
+    set_target(motor_d, wrist)
+    set_target(motor_f, nearest_wrapped_target(motor_f, gripper))
+
+
+def stream_observation() -> None:
+    payload = ustruct.pack(
+        "!ffff",
+        motor_b.angle(),
+        motor_a.angle(),
+        motor_d.angle(),
+        wrap_angle(motor_f.angle()),
+    )
+    stdout.buffer.write(OBSERVATION_PACKET_TYPE + payload)
+
+
+hub = PrimeHub()
+motor_a = Motor(Port.A, Direction.COUNTERCLOCKWISE)
+motor_b = Motor(Port.B)
+motor_d = Motor(Port.D)
+motor_f = Motor(Port.F)
+
+
+def main() -> None:
+    micropython.kbd_intr(-1)
+    initialize_arm()
+    hub.light.on(Color.GREEN)
+    print("ready")
+    print("stream_start")
+    stream_observation()
+
+    while not stop_requested():
+        payload = read_exactly(PACKET_SIZE)
+        if payload is None:
+            break
+
+        base, shoulder, wrist, gripper = ustruct.unpack("!ffff", payload)
+        apply_targets(base, shoulder, wrist, gripper)
+        stream_observation()
+        wait(20)
+
+    print("stopped")
+
+
+try:
+    main()
+except Exception as error:
+    hub.light.on(Color.ORANGE)
+    print("fatal", type(error).__name__, error)
+    raise
+finally:
+    stop_all_motors()
