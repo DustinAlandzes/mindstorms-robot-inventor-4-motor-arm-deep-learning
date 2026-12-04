@@ -25,7 +25,8 @@ PHASES = ("approach", "descend", "grasp", "lift", "transport", "lower", "release
 class ScriptedExpert:
     """Stateful policy: ``act(obs)`` returns motor targets [B, A, D, F] in degrees.
 
-    ``obs`` must contain ``agent_pos`` and ``environment_state`` (env obs_type="state").
+    ``obs`` must contain ``agent_pos`` and ``environment_state`` (env obs_type="state"), or their
+    ``observation.state`` / ``observation.environment_state`` equivalents (schema="lerobot_real").
     """
 
     def __init__(self):
@@ -44,8 +45,9 @@ class ScriptedExpert:
         return tm.hand_to_motor_targets(yaw, pitch, 0.0, reflection, claw_angle)
 
     def act(self, obs: dict) -> np.ndarray:
-        pos = np.asarray(obs["agent_pos"], dtype=np.float64)
-        block = np.asarray(obs["environment_state"], dtype=np.float64)
+        pos = np.asarray(obs["agent_pos"] if "agent_pos" in obs else obs["observation.state"], dtype=np.float64)
+        env_state = obs["environment_state"] if "environment_state" in obs else obs["observation.environment_state"]
+        block = np.asarray(env_state, dtype=np.float64)
         block_angle = float(np.rad2deg(np.arctan2(block[1], block[0])))
         # Turntable motor = 3 * table angle (CCW). Controller yaw is clockwise positive.
         yaw_block = -block_angle

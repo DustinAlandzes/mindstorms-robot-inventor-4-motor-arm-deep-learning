@@ -83,6 +83,7 @@ pybricksdev run ble --name "Pybricks Hub" hub_diagnostics.py
 ## Simulation
 
 - `sim/` is a MuJoCo + Gymnasium model of the arm (`LegoArm4Motor-v0`). It is separate from the hub code and never imports `pybricks`.
+- `LegoArm4Motor-lerobot-v0` matches the real dataset schema (`outputs/lego_block_dataset_v2/meta/info.json`): 30 fps, `observation.state` (4,), `observation.images.front` (480, 640, 3), names `base_pan.pos, shoulder_tilt.pos, wrist_roll.pos, gripper.pos`. It also emulates the 20 Hz hub update rate and a 3 step action latency. `sim.record_demos` writes this schema by default. Keep `sim/lego_arm_env.py` constants in sync with `info.json` (`tests/test_sim.py` checks it).
 - `sim/teleop_mapping.py` mirrors the mapping in `gyro/gyro.py`. If you change the mapping constants in `gyro.py`, update it; `tests/test_sim.py` fails on drift.
 - Install with `pip install -r requirements-sim.txt` (not `requirements.txt`, which is a macOS-only freeze).
 - Tests: `source .venv/bin/activate && python -m pytest -q` (`pytest.ini` limits collection to `tests/`). The plugin tests in `lerobot_robot_4_motor_lego_arm/tests` and `lerobot_teleoperator_lego/tests` need `lerobot` installed; run them explicitly, for example `python -m pytest lerobot_teleoperator_lego/tests`. Rendering tests skip without offscreen GL (`MUJOCO_GL=egl` or `osmesa`).

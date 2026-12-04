@@ -1,4 +1,8 @@
+import ast
+import functools
+import json
 import re
+import struct
 from pathlib import Path
 
 import gymnasium as gym
@@ -7,11 +11,14 @@ import pytest
 
 import sim  # registers LegoArm4Motor-v0
 from sim import teleop_mapping as tm
+from sim import lego_arm_env as lae
 from sim.lego_arm_env import MOTOR_HIGH, MOTOR_LOW, to_lerobot_observation
 from sim.record_demos import main as record_main
 from sim.scripted_expert import ScriptedExpert
 
-GYRO = (Path(__file__).resolve().parents[1] / "gyro" / "gyro.py").read_text()
+ROOT = Path(__file__).resolve().parents[1]
+GYRO = (ROOT / "gyro" / "gyro.py").read_text()
+INFO_PATH = ROOT / "outputs" / "lego_block_dataset_v2" / "meta" / "info.json"
 
 
 def make(**kw):
@@ -153,6 +160,53 @@ def test_nearest_wrapped_target_matches_gyro_py():
             )
 
 
+def test_compute_target_packet_matches_mapping():
+    """Run gyro.compute_target_packet against fake hub objects and compare with teleop_mapping."""
+    tree = ast.parse(GYRO)
+    clamp = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "clamp")
+    fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "compute_target_packet")
+
+    class Imu:
+        def __init__(self, yaw, pitch, roll):
+            self.vals = (yaw, pitch, roll)
+
+        def heading(self):
+            return self.vals[0]
+
+        def tilt(self):
+            return self.vals[1], self.vals[2]
+
+    class Hub:
+        def __init__(self, *vals):
+            self.imu = Imu(*vals)
+
+    class Sensor:
+        def __init__(self, reflection):
+            self._r = reflection
+
+        def reflection(self):
+            return self._r
+
+    ns = {"ustruct": struct}
+    exec(compile(ast.Module([clamp, fn], []), "gyro.py", "exec"), ns)
+    for yaw, pitch, roll, refl in [(30, 10, 45, 100), (-200, -90, 500, 0), (12.5, 33, -20, 37), (0, 0, 0, 50)]:
+        ns["hub"] = Hub(yaw, pitch, roll)
+        ns["colorsensor_c"] = Sensor(refl)
+        packet = ns["compute_target_packet"]()
+        assert len(packet) == 16
+        got = struct.unpack("!ffff", packet)
+        want = tm.hand_to_motor_targets(yaw, pitch, roll, refl)
+        assert np.allclose(got, want, atol=1e-3), (got, want)
+
+
+def test_compute_target_packet_formulas_present():
+    g = _norm(GYRO)
+    assert _norm(f"target_base = yaw * {tm.TURNTABLE_GAIN}") in g
+    assert _norm(f"target_shoulder = clamp(pitch, {tm.PITCH_MIN}, {tm.PITCH_MAX}) * {tm.LIFT_GAIN}") in g
+    assert _norm(f"target_wrist = roll_fraction * abs(roll_fraction) * {tm.WRIST_GAIN}") in g
+    assert _norm(f"target_claw = reflection * {tm.CLAW_SCALE} - {-tm.CLAW_OFFSET}") in g
+
+
 def test_mapping_values():
     t = tm.hand_to_motor_targets(yaw=30, pitch=10, roll=45, reflection=100)
     assert np.allclose(t, [-90, -30, 0.5 * 0.5 * 180, 20])
@@ -176,6 +230,100 @@ def test_record_demos_writes_loadable_npz(tmp_path):
     assert (tmp_path / "meta.json").exists()
 
 
+# --- real LeRobot schema -------------------------------------------------------
+def make_real(**kw):
+    return gym.make("LegoArm4Motor-lerobot-v0", **kw)
+
+
+@pytest.mark.skipif(not INFO_PATH.exists(), reason="real dataset info.json not present")
+def test_sim_features_equal_real_info_json():
+    real = json.loads(INFO_PATH.read_text())["features"]
+    sim_features = lae.lerobot_features()
+    for key, feat in sim_features.items():
+        assert feat["dtype"] == real[key]["dtype"], key
+        assert list(feat["shape"]) == real[key]["shape"], key
+        assert feat["names"] == real[key]["names"], key
+    assert lae.FPS == json.loads(INFO_PATH.read_text())["fps"]
+    assert lae.ROBOT_TYPE == json.loads(INFO_PATH.read_text())["robot_type"]
+
+
+def test_real_schema_constants_and_space():
+    assert lae.ACTION_NAMES == ("base_pan.pos", "shoulder_tilt.pos", "wrist_roll.pos", "gripper.pos")
+    assert lae.FPS == 30
+    env = make_real()
+    base = env.unwrapped
+    assert base.control_dt == pytest.approx(1 / 30)
+    assert env.action_space.shape == (4,) and env.action_space.dtype == np.float32
+    space = env.observation_space
+    assert set(space.spaces) == {"observation.state", "observation.images.front"}
+    assert space["observation.state"].shape == (4,) and space["observation.state"].dtype == np.float32
+    img = space["observation.images.front"]
+    assert img.shape == (480, 640, 3) and img.dtype == np.uint8
+    assert env.metadata["render_fps"] == 30
+    small = make_real(observation_width=64, observation_height=48).observation_space
+    assert small["observation.images.front"].shape == (48, 64, 3)
+
+
+def test_real_schema_state_obs_without_gl():
+    env = gym.make("LegoArm4Motor-lerobot-v0", obs_type="state")
+    obs, _ = env.reset(seed=0)
+    assert obs["observation.state"].shape == (4,) and obs["observation.state"].dtype == np.float32
+    assert np.array_equal(obs["observation.state"], np.round(obs["observation.state"]))  # integer degrees
+    obs, *_ = env.step(env.action_space.sample())
+    assert env.observation_space.contains(obs)
+
+
+def test_hub_rate_holds_actions():
+    # At 30 fps and a 20 Hz hub, 1 of every 3 control steps repeats the previous hub action.
+    env = make_real(obs_type="state").unwrapped
+    env.action_latency_steps = 0
+    env.reset(seed=0)
+    held = []
+    rng = np.random.default_rng(0)
+    prev = None
+    for _ in range(30):
+        env.step(rng.uniform(MOTOR_LOW, MOTOR_HIGH).astype(np.float32))
+        target = env._target.copy()
+        held.append(prev is not None and np.array_equal(target, prev))
+        prev = target
+    assert sum(held) == 10
+    free = make()
+    free.reset(seed=0)
+    assert free.unwrapped.hub_rate_hz is None
+
+
+def test_action_latency_default_matches_real_lag():
+    env = make_real(obs_type="state")
+    assert env.unwrapped.action_latency_steps == lae.REAL_ACTION_LATENCY_STEPS == 3
+    assert env.unwrapped.hub_rate_hz == 20.0
+
+
+def test_v0_defaults_unchanged():
+    env = make().unwrapped
+    assert env.control_dt == pytest.approx(0.05)
+    assert env.schema == "default" and env.hub_rate_hz is None and not env.quantize_state
+
+
+def test_record_demos_real_schema(tmp_path):
+    assert record_main(["--episodes", "1", "--out", str(tmp_path)]) == 0
+    meta = json.loads((tmp_path / "meta.json").read_text())
+    assert meta["fps"] == 30 and meta["robot_type"] == "4_motor_lego_arm"
+    assert meta["action_names"] == list(lae.ACTION_NAMES) == meta["state_names"]
+    assert meta["task"] == lae.TASK
+    with np.load(next(tmp_path.glob("episode_*.npz"))) as ep:
+        n = len(ep["action"])
+        assert ep["action"].shape == (n, 4) and ep["action"].dtype == np.float32
+        assert ep["observation.state"].shape == (n, 4) and ep["observation.state"].dtype == np.float32
+        assert ep["timestamp"][1] == pytest.approx(1 / 30)
+
+
+def test_record_demos_default_schema(tmp_path):
+    assert record_main(["--episodes", "1", "--out", str(tmp_path), "--schema", "default"]) == 0
+    meta = json.loads((tmp_path / "meta.json").read_text())
+    assert meta["fps"] == 20 and meta["action_names"] == list(tm.ACTION_NAMES)
+
+
+@functools.lru_cache(maxsize=1)
 def _gl_available():
     try:
         env = make(obs_type="pixels_agent_pos", render_mode="rgb_array")
@@ -192,4 +340,15 @@ def test_rendering():
     obs, _ = env.reset(seed=0)
     assert obs["pixels"]["front"].shape == (48, 64, 3) and obs["pixels"]["front"].dtype == np.uint8
     assert env.render().shape == (48, 64, 3)
+    env.close()
+
+
+@pytest.mark.skipif(not _gl_available(), reason="offscreen GL unavailable (try MUJOCO_GL=egl or osmesa)")
+def test_real_schema_rendering_default_size():
+    env = make_real()
+    obs, _ = env.reset(seed=0)
+    assert obs["observation.images.front"].shape == (480, 640, 3)
+    assert obs["observation.images.front"].dtype == np.uint8
+    assert obs["observation.state"].shape == (4,) and obs["observation.state"].dtype == np.float32
+    assert env.observation_space.contains(obs)
     env.close()
