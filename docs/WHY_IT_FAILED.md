@@ -1,70 +1,87 @@
 # Why the project failed
 
 Goal: control a LEGO Robot Inventor 4-motor arm with a diffusion policy or flow matching.
-Short answer: the repo contains a working teleoperation program and nothing else. The ML half was never built, and the teleop half cannot produce usable training data in its current form.
 
-Evidence comes from this repo at commit `e4c5294` (`git log` shows only `initial commit` and `add agents.md, retry script`). Line numbers refer to `gyro/gyro.py` unless stated.
+The repo does contain a full pipeline: hub teleop and streaming (`gyro/gyro.py`), a hub receiver for policy rollout (`gyro/hub_receiver.py`), two LeRobot plugins (`lerobot_robot_4_motor_lego_arm/`, `lerobot_teleoperator_lego/`), a front camera, a recorded dataset (`outputs/lego_block_dataset_v2`), and `record.sh`, `train.sh`, `rollout.sh`. The failure is in how that pipeline was used, not in a missing piece.
 
-## 1. There is no ML code
+Short answer, most likely cause first:
 
-- **Evidence:** the repo holds `gyro/gyro.py`, `gyro/hub_diagnostics.py`, `test.py`, `run_gyro.sh`, `requirements.txt`. No dataset, model, training loop, or inference code exists. `requirements.txt` has no torch, numpy, or lerobot.
-- **Why it breaks diffusion/flow matching:** these policies are trained on (observation, action chunk) pairs. With no data pipeline there is nothing to train.
-- **Fix:** add a dataset format (LeRobotDataset), a trainer (LeRobot `diffusion` or a flow matching policy), and a host-side inference loop. `sim/record_demos.py` is the first piece.
+1. The policy that was trained is ACT, not diffusion or flow matching, and it was trained for 0.66 epochs.
+2. The dataset is 10 episodes.
+3. Record, train and rollout run at different rates and through different hub programs.
+4. The action labels are a lagged, partly constant teleop signal.
 
-## 2. No logging and no camera
+"Measured" below means computed from the dataset by `scripts/analyze_dataset.py` or read from a file. "Inference" means a reasoned guess I could not test without the hardware.
 
-- **Evidence:** the main loop (lines 111-123) reads yaw, pitch, roll, and reflection, sets targets, and waits. Nothing is stored or printed per step. No camera or other external sensor is involved anywhere.
-- **Why it breaks diffusion/flow matching:** the policy needs an observation to condition on. Without images or at least a measured state, the task (where is the object?) is not observable, and the demonstrations cannot be replayed or regressed.
-- **Fix:** log `(timestamp, measured motor angles, commanded targets, camera frame)` at a fixed rate for every demo. Add a fixed camera.
+Reproduce the numbers: `../analysis_venv/bin/python scripts/analyze_dataset.py` (needs pandas and pyarrow).
 
-## 3. No absolute position reference
+## A. Training was a smoke test, and it was ACT (measured)
 
-- **Evidence:** `initialize_arm()` (lines 61-90) drives B, A, D to 0 and then calls `reset_angle(0)` (lines 67-76). The motors are never homed against a hard stop, so "0" is wherever the arm happened to be. The claw is driven to `nearest_wrapped_target(motor_f, 310)` (line 78), which depends on the unknown starting angle.
-- **Why it breaks diffusion/flow matching:** joint angles from different sessions are in different frames. A policy learns a state-to-action map, and a shifted frame makes the same physical pose look like different states. Demonstrations become inconsistent.
-- **Fix:** home each axis against a mechanical stop (run until stalled, then reset to a known offset). Record the homing offsets with each dataset.
+- `train.sh` defaults: `POLICY_TYPE=act`, `TRAIN_STEPS=500`, `BATCH_SIZE=4`, output dir suffix `_smoke`, job name `lego_act_smoke_10ep_v2`.
+- 500 steps x batch 4 = 2000 samples = 0.66 epoch of the 3037 frames. The policy saw each frame less than once on average.
+- `SAVE_FREQ=0`, `EVAL_SPLIT=0.0`, `EVAL_STEPS=0`: no validation split and no periodic checkpoints. There was no way to see overfitting or underfitting.
+- ACT in LeRobot is normally trained for tens of thousands of steps (the LeRobot default is 100k steps at batch size 8).
+- The diffusion or flow matching policy requested in the goal was never trained. `POLICY_TYPE` was never set to `diffusion` (or a flow matching policy such as `pi0`/`smolvla`). Any conclusion about those methods is untested.
+- **Fix:** train at least 50k to 100k steps with `STEPS=100000 BATCH_SIZE=8 SAVE_FREQ=10000`, hold out 1 to 2 episodes (`EVAL_SPLIT`), and plot the loss. Then try `POLICY_TYPE=diffusion`.
 
-## 4. Open-loop IMU teleop over BLE at 50 ms
+## B. Too little data (measured)
 
-- **Evidence:** `UPDATE_INTERVAL_MS = 50` (line 8). Yaw comes from `hub.imu.heading()` (line 114), which is integrated gyro and drifts, and is reset only at startup (line 87). The program runs on the hub and is started through `pybricksdev run ble` (`run_gyro.sh`, `AGENTS.md`). There is no host-to-hub data channel after upload.
-- **Why it breaks diffusion/flow matching:**
-  - The hub cannot run a torch policy, so inference must run on the host and send actions over BLE. BLE through pybricksdev has no documented high-rate command stream, and latency is variable.
-  - Heading drift means the same hand pose maps to different yaw over time, so demonstrator actions are noisy labels.
-  - 20 Hz is acceptable for diffusion with action chunking, but only if the latency is bounded and known.
-- **Fix:** run a small hub program that only streams sensor state and accepts target angles (Pybricks stdin/stdout over the pybricksdev connection, or `hub.ble` broadcast/observe; check what the installed Pybricks firmware supports. `pybricks.messaging` is the EV3 API and is not available on Prime hubs), with timestamps. Prefer a magnetometer-free but drift-compensated teleop device, or a leader arm (a second LEGO arm with encoders) so demonstrations are in joint space.
+- `meta/info.json`: 10 episodes, 3037 frames, 30 fps, 1 task, 1 camera (`front`, 640x480, AV1).
+- Episode lengths are 255 to 357 frames (8.5 s to 11.9 s). Mean about 304.
+- LeRobot guidance for a single task is on the order of 50 or more episodes, with deliberate variation in object position.
+- Nothing in the repo records where the block was placed per episode, so variation cannot be checked. That is unknown, not measured.
+- **Fix:** record 50+ episodes with the block at varied positions. Use the sim (`sim/`) to prototype the training loop first.
 
-## 5. The mapping from teleop to action is hard to learn from
+## C. Record, train and rollout use different rates (measured from scripts)
 
-- **Evidence:**
-  - Claw: `claw_target = reflection * 0.7 - 50` (line 107), then `nearest_wrapped_target` (lines 29-32) shifts it to the equivalent angle closest to the current motor angle. Because `initialize_arm()` drives the claw to 310 (line 78), the hub commands the claw in 310..380 while the sim and any dataset built from `MOTOR_LOW/HIGH` use -50..20. Real recordings need the 360 degree offset removed before being mixed with sim data. The claw is controlled by how much light reflects off a hand held near a color sensor.
-  - Wrist: `roll * abs(roll) * 180` with `roll = clamp(roll_angle/90, -1, 1)` (lines 101-103), a quadratic response.
-  - Turntable: `yaw * -3` (line 94), so a 90 degree yaw sweep is 270 degrees of motor rotation. Lift: `clamp(pitch, -20, 50) * -3` (line 98).
-- **Why it breaks diffusion/flow matching:**
-  - Reflection is a noisy function of lighting and hand distance, so the claw action is partly noise unrelated to the scene.
-  - The wrap is only an offset hack, not a discontinuity: the sensor span maps to 70 degrees, well under the 180 degree flip point, so the target does not jump. The cost is the frame mismatch above, which silently corrupts the claw dimension if hub angles and sim angles are mixed.
-  - Nonlinear and unit-mismatched mappings are fine for a human, but the dataset must store the resulting motor targets, not the raw IMU values, or the policy action space and teleop space diverge.
-- **Fix:** make the claw a bounded joint with hard stops (open and closed angles, no wrap). Record the motor-space target. Use a smooth, monotonic mapping. `sim/teleop_mapping.py` ports the current mapping so it can be compared.
+| Stage | Rate | Source |
+| --- | --- | --- |
+| Camera and dataset | 30 fps | `record.sh` (`fps: 30`), `info.json` `fps` |
+| Hub teleop loop (`gyro.py`) | at most 20 Hz (`wait(UPDATE_INTERVAL_MS=50)`) | `gyro/gyro.py:10` and `:161` |
+| Policy rollout | 15 Hz | `rollout.sh` `ROLLOUT_FPS=15` |
 
-## 6. README and code disagree
+- The hub produces a new action at most every 50 ms, but the dataset samples at 30 Hz. In the data, 34.8% of consecutive action rows are identical (repeated hub values), and 55.1% of consecutive state rows are identical (includes stationary periods).
+- Rollout runs at half the training rate. With ACT's default `chunk_size=100`, one chunk covers 3.3 s of demonstration time but 6.7 s of wall time at 15 fps, so the arm moves at half speed and runs 100 steps open loop. `ROLLOUT_DURATION=15` is also longer than any demo (8.5 to 11.9 s).
+- **Fix:** run rollout at the dataset fps (`ROLLOUT_FPS=30`), and stream hub state at a rate at or above the control rate. Shorten the action chunk (for example 20 to 30 steps) so the policy re-plans.
 
-- **Evidence:** `gyro/README.md` says pitch is constrained between -50 and 20 and the claw maps to 50..90 at speed 100. The code clamps pitch to `-20..50` (line 98), maps the claw to `-50..20` before wrapping (reflection 0 to 100 gives `-50` to `20`), and uses speed 1000 (line 6).
-- **Why it matters:** the README appears to describe the original Robot Inventor block program, not this port. Anyone tuning from the README works from the wrong ranges, and the sign of the lift range is the opposite of the code.
-- **Fix:** README now has a note on the actual clamp. Treat `gyro.py` as the source of truth.
+## D. Different hub program and dynamics at record vs rollout (measured from scripts, effect inferred)
 
-## 7. Commanded is not achieved
+- `record.sh` uses the robot default `program_path=gyro/gyro.py` with `command_mode=observe_only` (`config_four_motor_lego_arm.py`). The hub drives the arm itself from the IMU at 20 Hz using `run_target`, and the PC only records.
+- `rollout.sh` uses `gyro/hub_receiver.py` with `command_mode=packet_write`. That program blocks on a 16-byte read, applies targets, streams state, and does `wait(20)`. Its cadence and latency depend on the BLE link and the PC loop.
+- Measured lag: mean |action[t] - state[t+lag]| is smallest at lag 4 for base_pan (2.24 vs 4.66 at lag 0) and lag 3 to 4 for shoulder_tilt (2.37 at lag 3, 2.38 at lag 4, vs 3.70 at lag 0). That is roughly 100 to 130 ms between the teleop target and the measured joint.
+- Inference: the demonstrations contain that lag from the teleop loop. Under rollout the lag is different (BLE round trip plus the policy), so the learned state-to-action relation does not hold exactly.
+- **Fix:** record with the same hub program and command path used at rollout, or measure and match the latency. The sim exposes `action_latency_steps` for this.
 
-- **Evidence:** targets are sent with `run_target(speed, target, wait=False)` (line 26) every 50 ms, with limits of 1000 deg/s and 800 deg/s^2 (lines 6-7, 22). `AGENTS.md` notes `track_target()` was tried and rejected, and rounding was removed to cut jitter.
-- **Why it breaks diffusion/flow matching:** the motor is still moving toward the previous setpoint when the next arrives. Gear backlash and compliance in the LEGO build add more error. A dataset that stores only the commanded targets as the state hides the real arm pose, and the action-to-next-state relationship is not learnable without the measured angles.
-- **Fix:** record `motor.angle()` as the observation state and the commanded target as the action. Train on action chunks (for example 16 steps at 20 Hz). Model the speed and acceleration limits in sim, as `sim/lego_arm_env.py` does.
+## E. The action labels are weak (measured)
 
-## 8. Environment is not set up for ML
+- Action is a teleop target (hand pose mapped by `compute_target_packet`), not a measured pose. The target for the claw is `reflection * 0.7 - 50` from a color sensor reading.
+- Gripper action is effectively binary: -50.0 in 2083 frames and 20.0 in 834 frames (96% of 3037), 38 unique values in total. Gripper state never exceeds 13.0, because the block stops the fingers. The mean |action - state| for the gripper is 8.94 and does not shrink with lag (6.35 at lag 9), so the gap is permanent while gripping.
+- `wrist_roll.pos` was effectively unused. Action std is 1.00 (range -0.21 to 6.88) and state std is 0.65 (range -1 to 3). The mean |action - state| of 1.01 is the same at every lag, which means a constant offset, not motion. ACT normalizes each dimension by `stats.json` mean and std, so this joint is rescaled to unit variance and its noise is amplified to look like signal. `stats.json` action std: [43.31, 34.95, 1.00, 31.46].
+- State values are integers (`motor.angle()`), so all of the state is quantized to 1 degree (checked: every value is an integer).
+- **Fix:** drop the wrist from the action space (or give it a real range), and use a leader arm or a smoother gripper signal. Record the motor-space target, which is what is already stored.
 
-- **Evidence:** `requirements.txt` is a macOS `pip freeze` (`pyobjc-*` packages) of pybricksdev only. It cannot install on Linux, where training usually happens, and has no torch or lerobot.
-- **Fix:** keep `requirements.txt` for hub tooling and use a separate file (`requirements-sim.txt`) for simulation and training.
+## F. Frame and start pose vary across episodes (measured start poses, cause inferred)
+
+- `initialize_arm()` in `gyro/gyro.py` drives B, A, D to 0 and then `reset_angle(0)`. There is no hard-stop homing, so "0" is wherever the arm happened to be.
+- Measured episode start states (base, shoulder): ep0 (0, 0), ep1 (9, 0), ep4 (-12, 3), ep6 (-16, 0), ep9 (-9, 3). Base start ranges from -16 to 9 degrees. Episode end poses also vary a lot (shoulder from -58 to 0).
+- The base action is `yaw * -3` where yaw is `hub.imu.heading()`, an integrated gyro value reset only at startup (`reset_heading(0)`). Inference: heading drifts over a session, so the same hand pose can map to a different base angle later.
+- **Fix:** home against a mechanical stop, and re-zero the heading between episodes.
+
+## G. Camera (measured from scripts, effect inferred)
+
+- One fixed webcam through OpenCV (`backend=1200`, AVFoundation), 640x480, 30 fps. The camera pose and calibration are not recorded.
+- `rollout.sh` has a camera preflight that silently switches to whatever width, height and fps the camera reports when the requested mode is not supported. A different resolution changes the policy input shape, and a different fps changes timing. The dataset is 480x640.
+- The video is 3037 frames of AV1 at CRF 30. Inference: heavy compression is unlikely to be the main problem, but decoding AV1 needs `pyav` (`DATASET_VIDEO_BACKEND=pyav`).
+- **Fix:** fail instead of falling back when the mode differs, and fix the camera mount.
+
+## H. Risks I could not verify (inference)
+
+- `lerobot_teleoperator_lego/shared_transport.py` (`_consume_packet_bytes`) parses a fixed 17-byte packet starting with `b"A"` or `b"O"`, with no checksum. Float32 payload bytes can equal 0x41 or 0x4F. After one dropped BLE byte the parser could stay out of sync. The code only discards bytes that are not `A` or `O`. I did not reproduce this.
+- `echo_last_action_as_observation=True` (default in `config_four_motor_lego_arm.py`) makes `get_observation` return the last commanded action as `observation.state` until the first observation packet arrives (`four_motor_lego_arm.py:163`). That would leak the action into the state for early frames. Whether it affected recordings is unknown.
 
 ## Recommended path
 
-1. **Simulation first.** Use `sim/` (MuJoCo + Gymnasium, LeRobot observation conventions). Verify the pipeline end to end without hardware risk.
-2. **Record demonstrations in sim** with the scripted expert (`python -m sim.record_demos`). Train a diffusion or flow matching policy on that dataset and confirm it solves the sim task.
-3. **Fix the real robot data path:** home the axes against stops (finding 3), replace the claw reflection hack with a bounded joint command (5), stream timestamped measured state and accept targets over a defined protocol (4, 7), add a fixed camera (2).
-4. **Collect real demonstrations** in LeRobotDataset format with that setup, then train, optionally pretraining on sim data and fine tuning on real data.
-5. **Deploy** with host-side inference, action chunking, and a bounded latency budget.
+1. Use the sim (`sim/`, `LegoArm4Motor-lerobot-v0`) to get a policy training loop working end to end with the same feature names and fps as the real dataset. Try `diffusion` there first.
+2. Train for 50k+ steps with a held-out episode, and save checkpoints.
+3. Record 50+ real episodes with one hub program and a fixed rate, then use the same fps for rollout.
+4. Remove or fix the wrist dimension and the binary gripper before comparing policies.

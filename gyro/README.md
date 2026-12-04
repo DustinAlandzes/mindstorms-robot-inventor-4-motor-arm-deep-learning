@@ -2,8 +2,8 @@
 
 ## Usage
 
-- `gyro.py`: self-driven teleop program. Reads the hub IMU and color sensor, drives the arm locally, and streams 4-float joint targets to the PC.
-- `hub_receiver.py`: packet receiver for PC-driven tests or future rollout. Reads 4-float targets from hub stdin, moves the motors, and streams the current joint angles back.
+- `gyro.py`: self-driven teleop program. Reads the hub IMU and color sensor, drives the arm locally, and streams `A` (4-float joint targets) and `O` (4-float measured joint angles) packets to the PC at about 20 Hz.
+- `hub_receiver.py`: packet receiver for PC-driven tests or future rollout. Reads 4-float targets (16 bytes) from hub stdin, moves the motors, and streams the current joint angles (`O` packets) back.
 
 ## Description
 The robot initializes its motors, calibrates its orientation, and then continuously updates the arm, wrist, lift, and claw positions based on gyro and light sensor data while giving audible feedback during setup.
