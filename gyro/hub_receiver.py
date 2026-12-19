@@ -1,7 +1,7 @@
 from pybricks.hubs import PrimeHub  # type: ignore[import-not-found]
 from pybricks.parameters import Button, Color, Direction, Port  # type: ignore[import-not-found]
 from pybricks.pupdevices import Motor  # type: ignore[import-not-found]
-from pybricks.tools import wait  # type: ignore[import-not-found]
+from pybricks.tools import StopWatch, wait  # type: ignore[import-not-found]
 import micropython  # type: ignore[import-not-found]
 import ustruct  # type: ignore[import-not-found]
 from usys import stdin, stdout  # type: ignore[import-not-found]
@@ -37,8 +37,27 @@ def stop_all_motors() -> None:
     motor_f.stop()
 
 
+HOST_CHECK_INTERVAL_MS = 250
+host_was_connected = False
+host_check_timer = StopWatch()
+
+
+def host_connected() -> bool:
+    return hub.system.info()["host_connected_ble"]
+
+
+def host_lost() -> bool:
+    # The hub only advertises when no program is running, so a program left
+    # running after the PC disconnects makes the hub unreachable until the
+    # button is pressed. Exit instead once the host that started us is gone.
+    if not host_was_connected or host_check_timer.time() < HOST_CHECK_INTERVAL_MS:
+        return False
+    host_check_timer.reset()
+    return not host_connected()
+
+
 def stop_requested() -> bool:
-    return Button.BLUETOOTH in hub.buttons.pressed()
+    return Button.BLUETOOTH in hub.buttons.pressed() or host_lost()
 
 
 def read_exactly(size: int) -> bytes | None:
@@ -99,7 +118,9 @@ motor_f = Motor(Port.F)
 
 
 def main() -> None:
+    global host_was_connected
     micropython.kbd_intr(-1)
+    host_was_connected = host_connected()
     initialize_arm()
     hub.light.on(Color.GREEN)
     print("ready")

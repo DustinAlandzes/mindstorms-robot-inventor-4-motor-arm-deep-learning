@@ -227,6 +227,12 @@ class SharedLegoHubTransport:
             self._connection_subscription = None
 
         if hub is not None:
+            # Stop the program first: the hub does not advertise while a user
+            # program runs, so leaving it running makes the hub unreachable.
+            try:
+                await asyncio.wait_for(hub.stop_user_program(), timeout=2.0)
+            except Exception as error:  # noqa: BLE001 - best effort before disconnect
+                logger.warning("Could not stop the hub program before disconnect: %s", error)
             await hub.disconnect()
 
         with self._data_lock:

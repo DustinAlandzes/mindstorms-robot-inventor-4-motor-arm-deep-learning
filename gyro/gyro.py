@@ -1,7 +1,7 @@
 from pybricks.hubs import PrimeHub  # type: ignore[import-not-found]
 from pybricks.parameters import Button, Color, Direction, Port  # type: ignore[import-not-found]
 from pybricks.pupdevices import ColorSensor, Motor  # type: ignore[import-not-found]
-from pybricks.tools import wait  # type: ignore[import-not-found]
+from pybricks.tools import StopWatch, wait  # type: ignore[import-not-found]
 import ustruct  # type: ignore[import-not-found]
 from usys import stdout  # type: ignore[import-not-found]
 
@@ -52,8 +52,27 @@ def stop_all_motors() -> None:
     motor_f.stop()
 
 
+HOST_CHECK_INTERVAL_MS = 250
+host_was_connected = False
+host_check_timer = StopWatch()
+
+
+def host_connected() -> bool:
+    return hub.system.info()["host_connected_ble"]
+
+
+def host_lost() -> bool:
+    # The hub only advertises when no program is running, so a program left
+    # running after the PC disconnects makes the hub unreachable until the
+    # button is pressed. Exit instead once the host that started us is gone.
+    if not host_was_connected or host_check_timer.time() < HOST_CHECK_INTERVAL_MS:
+        return False
+    host_check_timer.reset()
+    return not host_connected()
+
+
 def stop_requested() -> bool:
-    return Button.BLUETOOTH in hub.buttons.pressed()
+    return Button.BLUETOOTH in hub.buttons.pressed() or host_lost()
 
 hub = PrimeHub()
 motor_a = Motor(Port.A, Direction.COUNTERCLOCKWISE)
@@ -62,7 +81,9 @@ colorsensor_c = ColorSensor(Port.C)
 motor_d = Motor(Port.D)
 motor_f = Motor(Port.F)
 
-def initialize_arm() -> None:
+def initialize_arm() -> bool:
+    global host_was_connected
+    host_was_connected = host_connected()
     print("boot", hub.system.info())
 
     for motor in (motor_a, motor_b, motor_d, motor_f):
@@ -82,7 +103,12 @@ def initialize_arm() -> None:
     motor_f.run_target(DEFAULT_SPEED, nearest_wrapped_target(motor_f, 310))
 
     hub.light.on(Color.RED)
+    print("waiting_for_flat")
     while not hub.imu.ready() or not controller_is_flat():
+        # Manual abort: Bluetooth button or host disconnect, no auto-continue.
+        if stop_requested():
+            print("aborted_during_startup")
+            return False
         hub.speaker.beep(note_to_frequency(60), 200)
         wait(1000)
 
@@ -93,6 +119,7 @@ def initialize_arm() -> None:
     hub.speaker.beep(note_to_frequency(72), 200)
     print("ready")
     print("stream_start")
+    return True
 
 
 def update_turntable(yaw: float) -> None:
@@ -152,7 +179,8 @@ def apply_target_packet(payload: bytes) -> None:
 
 
 def main() -> None:
-    initialize_arm()
+    if not initialize_arm():
+        return
     while not stop_requested():
         stream_observation_packet()
         target_payload = compute_target_packet()
