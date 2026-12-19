@@ -1,0 +1,86 @@
+<!--
+  Approximate MJCF model of the LEGO 51515 4-motor arm (onekitprojects.com/51515/4-motor-arm).
+  Dimensions and gear ratios are assumptions, see sim/README.md.
+  Joint units: radians (slide joints in metres). The env converts motor degrees to joint targets.
+-->
+<mujoco model="lego_arm_4_motor">
+  <compiler angle="radian" autolimits="true"/>
+  <option timestep="0.005" integrator="implicitfast" gravity="0 0 -9.81"/>
+
+  <visual>
+    <global offwidth="640" offheight="480"/>
+    <headlight ambient="0.5 0.5 0.5" diffuse="0.6 0.6 0.6"/>
+  </visual>
+
+  <default>
+    <geom contype="0" conaffinity="0" friction="1 0.01 0.001"/>
+    <joint damping="0.05"/>
+    <default class="finger">
+      <geom contype="1" conaffinity="1" friction="1.5 0.02 0.002" condim="3" rgba="0.15 0.15 0.15 1"/>
+    </default>
+  </default>
+
+  <asset>
+    <texture name="grid" type="2d" builtin="checker" rgb1="0.82 0.82 0.80" rgb2="0.74 0.74 0.72" width="256" height="256"/>
+    <material name="table_mat" texture="grid" texrepeat="6 6" reflectance="0.0"/>
+  </asset>
+
+  <worldbody>
+    <light pos="0.2 -0.3 1.0" dir="-0.1 0.3 -1" diffuse="0.6 0.6 0.6"/>
+    <geom name="table" type="plane" size="0.6 0.6 0.05" material="table_mat" contype="1" conaffinity="1" friction="1 0.01 0.001"/>
+
+    <body name="look_at" pos="0.15 0 0.05"/>
+    <camera name="front" pos="0.15 -0.62 0.32" mode="targetbody" target="look_at" fovy="50"/>
+    <camera name="top" pos="0.15 0 0.75" xyaxes="1 0 0 0 1 0" fovy="50"/>
+
+    <!-- Target zone marker (visual only). Position is mirrored in sim/lego_arm_env.py -->
+    <geom name="target_zone" type="cylinder" size="0.035 0.0005" pos="0.18596 -0.18596 0.0005" rgba="0.9 0.2 0.2 0.6"/>
+
+    <!-- Static base -->
+    <geom name="base" type="box" size="0.07 0.07 0.015" pos="0 0 0.015" rgba="0.3 0.3 0.35 1"/>
+
+    <body name="turntable" pos="0 0 0.03">
+      <joint name="turntable" type="hinge" axis="0 0 1" range="-1.5708 1.5708" armature="0.005" damping="0.3"/>
+      <inertial pos="0 0 0.03" mass="0.2" diaginertia="0.0005 0.0005 0.0004"/>
+      <geom type="cylinder" size="0.05 0.015" pos="0 0 0.015" rgba="0.9 0.8 0.1 1"/>
+      <geom type="box" size="0.02 0.03 0.04" pos="0 0 0.06" rgba="0.9 0.8 0.1 1"/>
+
+      <body name="upper_arm" pos="0 0 0.09">
+        <joint name="shoulder" type="hinge" axis="0 1 0" range="-0.8727 0.3491" armature="0.01" damping="0.5"/>
+        <inertial pos="0.11 0 0" mass="0.15" diaginertia="0.0002 0.002 0.002"/>
+        <geom type="capsule" fromto="0 0 0 0.22 0 0" size="0.012" rgba="0.85 0.15 0.15 1"/>
+
+        <body name="wrist" pos="0.22 0 0">
+          <joint name="wrist" type="hinge" axis="1 0 0" range="-3.2 3.2" armature="0.001" damping="0.02"/>
+          <inertial pos="0.03 0 0" mass="0.08" diaginertia="0.00005 0.0001 0.0001"/>
+          <geom type="box" size="0.03 0.025 0.012" pos="0.03 0 0" rgba="0.2 0.4 0.8 1"/>
+
+          <body name="finger_left" pos="0.06 0.014 0">
+            <joint name="finger_left" type="slide" axis="0 1 0" range="0 0.025" damping="2"/>
+            <inertial pos="0 0 0" mass="0.01" diaginertia="1e-6 1e-6 1e-6"/>
+            <geom class="finger" type="box" size="0.03 0.004 0.01"/>
+          </body>
+          <body name="finger_right" pos="0.06 -0.014 0">
+            <joint name="finger_right" type="slide" axis="0 -1 0" range="0 0.025" damping="2"/>
+            <inertial pos="0 0 0" mass="0.01" diaginertia="1e-6 1e-6 1e-6"/>
+            <geom class="finger" type="box" size="0.03 0.004 0.01"/>
+          </body>
+        </body>
+      </body>
+    </body>
+
+    <body name="block" pos="0.263 0 0.02">
+      <freejoint name="block_free"/>
+      <geom name="block_geom" type="box" size="0.015 0.015 0.02" mass="0.02"
+            contype="1" conaffinity="1" friction="1.5 0.02 0.002" condim="3" rgba="0.1 0.6 0.9 1"/>
+    </body>
+  </worldbody>
+
+  <actuator>
+    <position name="turntable" joint="turntable" kp="12" kv="0.8"/>
+    <position name="shoulder" joint="shoulder" kp="40" kv="1.5"/>
+    <position name="wrist" joint="wrist" kp="0.8" kv="0.03"/>
+    <position name="finger_left" joint="finger_left" kp="400" kv="10" ctrlrange="0 0.025" forcerange="-6 6"/>
+    <position name="finger_right" joint="finger_right" kp="400" kv="10" ctrlrange="0 0.025" forcerange="-6 6"/>
+  </actuator>
+</mujoco>
