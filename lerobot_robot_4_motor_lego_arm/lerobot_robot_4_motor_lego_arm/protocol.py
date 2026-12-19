@@ -26,6 +26,13 @@ ACTION_KEYS: Final[tuple[JointActionKey, JointActionKey, JointActionKey, JointAc
 )
 PACKET_FORMAT: Final[str] = "!ffff"
 PACKET_SIZE: Final[int] = struct.calcsize(PACKET_FORMAT)
+# Matches hub_receiver.initialize_arm(): B/A/D at 0, claw at 310 deg (wrapped to -50).
+DEFAULT_POSE: Final[dict[str, float]] = {
+    "base_pan.pos": 0.0,
+    "shoulder_tilt.pos": 0.0,
+    "wrist_roll.pos": 0.0,
+    "gripper.pos": -50.0,
+}
 
 
 def canonicalize_action(action: Mapping[str, SupportsFloat]) -> dict[JointActionKey, float]:

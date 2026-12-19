@@ -12,7 +12,7 @@ from lerobot.robots.robot import Robot
 from lerobot.utils.decorators import check_if_already_connected, check_if_not_connected
 
 from .config_four_motor_lego_arm import FourMotorLegoArmConfig
-from .protocol import ACTION_KEYS, PACKET_SIZE, JointPacket
+from .protocol import ACTION_KEYS, DEFAULT_POSE, PACKET_SIZE, JointPacket
 
 logger = logging.getLogger(__name__)
 
@@ -204,6 +204,12 @@ class FourMotorLegoArm(Robot):
 
         return {str(key): value for key, value in packet.to_action_dict().items()}
 
+    @check_if_not_connected
+    def reset_to_default_position(self) -> RobotAction:
+        """Command the arm back to the hub's startup pose (needs command_mode=packet_write)."""
+        if self.config.command_mode != "packet_write":
+            raise RuntimeError("reset_to_default_position requires command_mode=packet_write.")
+        return self.send_action(dict(DEFAULT_POSE))
     @check_if_not_connected
     def disconnect(self) -> None:
         for camera in self.cameras.values():

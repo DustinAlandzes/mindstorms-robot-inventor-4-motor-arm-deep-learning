@@ -67,6 +67,15 @@ class FakeSharedTransport:
 
 
 class FourMotorLegoArmTests(unittest.TestCase):
+    def test_reset_to_default_position_sends_default_pose(self) -> None:
+        robot = FourMotorLegoArm(FourMotorLegoArmConfig(command_mode="packet_write"))
+        robot.shared_transport = FakeSharedTransport({})
+        with patch.object(FourMotorLegoArm, "is_connected", True):
+            robot.reset_to_default_position()
+        self.assertEqual(
+            robot.shared_transport.write_calls,
+            [{"base_pan.pos": 0.0, "shoulder_tilt.pos": 0.0, "wrist_roll.pos": 0.0, "gripper.pos": -50.0}],
+        )
     def test_robot_type_aliases_are_registered(self) -> None:
         known_choices = RobotConfig.get_known_choices()
 

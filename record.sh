@@ -9,4 +9,4 @@ lerobot-record \
   --dataset.root=outputs/lego_block_dataset_v2 \
   --dataset.push_to_hub=false \
   --dataset.num_episodes=10 \
-  --dataset.single_task="Pick up the LEGO block and place it in the target area."
+  --dataset.single_task="Pick up the LEGO block from the yellow/teal brick layer and place it in the target area."
