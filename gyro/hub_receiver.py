@@ -9,9 +9,19 @@ from usys import stdin, stdout  # type: ignore[import-not-found]
 DEFAULT_SPEED = 1000
 DEFAULT_ACCELERATION = 800
 PACKET_SIZE = 16
+# Travel limits in motor degrees, from the gyro.py teleop mapping (yaw*-3, clamp(pitch)*-3, wrist, claw).
+# Out-of-range or NaN targets from the host are clamped so a bad packet cannot drive a joint into a stop.
+BASE_LIMITS = (-270, 270)
+SHOULDER_LIMITS = (-150, 60)
+WRIST_LIMITS = (-180, 180)
+GRIPPER_LIMITS = (-50, 20)
 OBSERVATION_PACKET_TYPE = b"O"
 
 
+def clamp_target(value: float, limits: tuple) -> float:
+    if value != value:  # NaN
+        raise ValueError("NaN target")
+    return max(limits[0], min(limits[1], value))
 def set_motor_limits(motor: Motor) -> None:
     motor.control.limits(DEFAULT_SPEED, DEFAULT_ACCELERATION)
 
@@ -75,7 +85,7 @@ def read_exactly(size: int) -> bytes | None:
     return bytes(buffer)
 
 
-def initialize_arm() -> None:
+def initialize_arm() -> bool:
     for motor in (motor_a, motor_b, motor_d, motor_f):
         set_motor_limits(motor)
 
@@ -84,6 +94,8 @@ def initialize_arm() -> None:
     motor_d.run_target(DEFAULT_SPEED, 0, wait=False)
 
     while not motor_a.done() or not motor_b.done() or not motor_d.done():
+        if stop_requested():
+            return False
         wait(10)
 
     motor_b.reset_angle(0)
@@ -93,10 +105,10 @@ def initialize_arm() -> None:
 
 
 def apply_targets(base: float, shoulder: float, wrist: float, gripper: float) -> None:
-    set_target(motor_b, base)
-    set_target(motor_a, shoulder)
-    set_target(motor_d, wrist)
-    set_target(motor_f, nearest_wrapped_target(motor_f, gripper))
+    set_target(motor_b, clamp_target(base, BASE_LIMITS))
+    set_target(motor_a, clamp_target(shoulder, SHOULDER_LIMITS))
+    set_target(motor_d, clamp_target(wrist, WRIST_LIMITS))
+    set_target(motor_f, nearest_wrapped_target(motor_f, clamp_target(gripper, GRIPPER_LIMITS)))
 
 
 def stream_observation() -> None:
@@ -121,7 +133,9 @@ def main() -> None:
     global host_was_connected
     micropython.kbd_intr(-1)
     host_was_connected = host_connected()
-    initialize_arm()
+    if not initialize_arm():
+        print("aborted_during_startup")
+        return
     hub.light.on(Color.GREEN)
     print("ready")
     print("stream_start")
@@ -133,7 +147,10 @@ def main() -> None:
             break
 
         base, shoulder, wrist, gripper = ustruct.unpack("!ffff", payload)
-        apply_targets(base, shoulder, wrist, gripper)
+        try:
+            apply_targets(base, shoulder, wrist, gripper)
+        except ValueError:
+            print("bad_packet")  # NaN target: keep the previous targets
         stream_observation()
         wait(20)
 
