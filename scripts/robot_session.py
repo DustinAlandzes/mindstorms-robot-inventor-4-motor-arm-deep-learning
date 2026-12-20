@@ -107,7 +107,11 @@ class RobotSession:
         pp.SNAP = pp.Camera(None, video)
         self._log("connecting to the hub over Bluetooth")
         self.robot = FourMotorLegoArm(FourMotorLegoArmConfig(command_mode="packet_write", program_path="gyro/hub_receiver.py"))
-        connect_with_retry(self.robot)
+        try:
+            connect_with_retry(self.robot)
+        except TimeoutError as error:
+            raise RuntimeError("the hub isn't advertising over Bluetooth. Turn it on with the center button "
+                               "(if its light is green, a program is still running: press the Bluetooth button once)") from error
         self.arm = pp.Arm(self.robot)
         self.arm.move(shoulder=pp.SAFE_SHOULDER, gripper=pp.RELEASE, wrist=0.0)
         self._read_joints()
@@ -116,7 +120,7 @@ class RobotSession:
 
     def close(self) -> None:
         try:
-            if self.robot is not None:
+            if self.robot is not None and self.robot.is_connected:
                 self.robot.disconnect()
         finally:
             if pp.SNAP is not None:
