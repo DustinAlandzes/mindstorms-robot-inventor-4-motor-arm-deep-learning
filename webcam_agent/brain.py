@@ -83,3 +83,48 @@ class CrewBrain:
     async def plan(self, goal: str, image: Path | None, step: int, history: list[str]) -> Plan:
         response = await self.client.dispatch_agent(self.agent, build_prompt(goal, image, step, history))
         return parse_plan(reply_text(response))
+
+
+class CliRunner(Protocol):
+    async def __call__(self, argv: list[str], env: dict[str, str]) -> tuple[int, str, str]: ...
+
+
+async def run_subprocess(argv: list[str], env: dict[str, str]) -> tuple[int, str, str]:
+    import asyncio
+
+    proc = await asyncio.create_subprocess_exec(
+        *argv, env=env, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+    )
+    out, err = await proc.communicate()
+    return proc.returncode if proc.returncode is not None else -1, out.decode(errors="replace"), err.decode(errors="replace")
+
+
+ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+class KiroCliBrain:
+    """Runs ``kiro-cli chat --no-interactive`` once per step. Auth: ``kiro-cli login`` or ``KIRO_API_KEY``.
+
+    Only ``read_file`` is trusted, so the model can open the webcam frame but not run commands.
+    """
+
+    def __init__(self, executable: str = "kiro-cli", api_key: str | None = None, runner: CliRunner = run_subprocess,
+                 extra_args: list[str] | None = None) -> None:
+        self.executable = executable
+        self.api_key = api_key
+        self.runner = runner
+        self.extra_args = extra_args or []
+
+    def argv(self, prompt: str) -> list[str]:
+        return [self.executable, "chat", "--v3", "--no-interactive", "--trust-tools=read_file", *self.extra_args, prompt]
+
+    async def plan(self, goal: str, image: Path | None, step: int, history: list[str]) -> Plan:
+        import os
+
+        env = dict(os.environ)
+        if self.api_key:
+            env["KIRO_API_KEY"] = self.api_key
+        code, out, err = await self.runner(self.argv(build_prompt(goal, image, step, history)), env)
+        if code != 0:
+            raise BrainError(f"kiro-cli exited {code}: {(err or out)[:300]}")
+        return parse_plan(ANSI.sub("", out))

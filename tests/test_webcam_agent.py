@@ -10,7 +10,7 @@ import pytest
 from webcam_agent import commands
 from webcam_agent.agent import run_goal
 from webcam_agent.arm import ArmResult, DryRunArm, FifoArmBackend
-from webcam_agent.brain import BrainError, Plan, build_prompt, parse_plan, reply_text
+from webcam_agent.brain import KiroCliBrain, BrainError, Plan, build_prompt, parse_plan, reply_text
 from webcam_agent.commands import ArmCommand, CommandError, parse_command, parse_commands
 from webcam_agent.voice import final_transcript
 
@@ -167,3 +167,35 @@ def test_cli_defaults_to_dry_run_and_text() -> None:
 
     args = build_parser().parse_args([])
     assert args.arm == "dry-run" and args.input == "text"
+
+
+def _cli_brain(code: int, out: str, err: str = "", api_key: str | None = None) -> tuple[KiroCliBrain, list[tuple[list[str], dict[str, str]]]]:
+    calls: list[tuple[list[str], dict[str, str]]] = []
+
+    async def runner(argv: list[str], env: dict[str, str]) -> tuple[int, str, str]:
+        calls.append((argv, env))
+        return code, out, err
+
+    return KiroCliBrain(runner=runner, api_key=api_key), calls
+
+
+def test_cli_brain_parses_colored_output_and_passes_key() -> None:
+    reply = '\x1b[32m> \x1b[0m{"say": "hi", "commands": ["home"], "done": true}'
+    brain, calls = _cli_brain(0, reply, api_key="k123")
+    plan = asyncio.run(brain.plan("goal", Path("/tmp/f.jpg"), 1, []))
+    assert plan == Plan("hi", ["home"], True)
+    argv, env = calls[0]
+    assert argv[:4] == ["kiro-cli", "chat", "--v3", "--no-interactive"] and "--trust-tools=read_file" in argv
+    assert "/tmp/f.jpg" in argv[-1] and env["KIRO_API_KEY"] == "k123"
+
+
+def test_cli_brain_nonzero_exit_is_brain_error() -> None:
+    brain, _ = _cli_brain(1, "", "not logged in")
+    with pytest.raises(BrainError, match="not logged in"):
+        asyncio.run(brain.plan("g", None, 1, []))
+
+
+def test_cli_is_default_brain() -> None:
+    from webcam_agent.__main__ import build_parser
+
+    assert build_parser().parse_args([]).brain == "cli"

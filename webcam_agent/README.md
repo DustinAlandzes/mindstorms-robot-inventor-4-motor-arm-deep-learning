@@ -3,7 +3,7 @@
 Talk (or type) a goal like "move the brick to the other platform". Each step the agent saves a webcam frame, asks a Kiro Crew agent for the next arm commands (JSON), validates them against joint limits, and runs them. It repeats until the agent says `done` or `--max-steps` is reached.
 
 ```
-mic/keyboard -> Listener -> run_goal -> CrewBrain (Kiro Crew gateway, reads the frame)
+mic/keyboard -> Listener -> run_goal -> CrewBrain (kiro-cli headless by default, or Kiro Crew gateway; reads the frame)
                                |-> ArmBackend: FifoArmBackend -> scripts/arm_daemon.py -> hub
                                                DryRunArm (default; logs only)
 ```
@@ -11,9 +11,10 @@ mic/keyboard -> Listener -> run_goal -> CrewBrain (Kiro Crew gateway, reads the 
 Setup:
 ```
 pip install -r requirements-agent.txt
-git clone https://github.com/kirodotdev/KiroCrew && pip install -e KiroCrew/packages/kirocrew-client-py
+# default brain: kiro-cli, logged in (`kiro-cli login`) or with KIRO_API_KEY set (run `kiro-cli logout` first, a stored login wins)
+# optional --brain crew: git clone https://github.com/kirodotdev/KiroCrew && pip install -e KiroCrew/packages/kirocrew-client-py
 ```
-Run (Kiro Crew gateway must be up on localhost:5476):
+Run:
 ```
 python -m webcam_agent --goal "move the brick to the other platform"          # dry run, no hardware
 python -m webcam_agent --input voice                                          # AWS Transcribe push-to-talk
@@ -23,4 +24,4 @@ python -m webcam_agent --arm fifo --input voice                               # 
 
 Tests/type check: `python -m pytest tests/test_webcam_agent.py` and `python -m mypy --strict webcam_agent --ignore-missing-imports`.
 
-Not verified: the exact shape of the gateway's `/api/chat` response (`reply_text` tries common keys), live Transcribe streaming, and any real-arm run.
+Not verified: that headless `kiro-cli` reads the JPEG via `read_file` (kiro-cli was not installed where this was written), the exact shape of the gateway's `/api/chat` response (`reply_text` tries common keys), live Transcribe streaming, and any real-arm run.
