@@ -91,3 +91,31 @@ pybricksdev run ble --name "Pybricks Hub" hub_diagnostics.py
 - Record scripted demos: `python -m sim.record_demos --episodes 2 --out outputs/demos`.
 - See `sim/README.md` for assumptions and `docs/WHY_IT_FAILED.md` for the failure analysis.
 
+
+## Arm Control Notes (measured on hardware)
+
+### Setup that works
+- Camera: laptop webcam (OpenCV index 0, 1280x720) tilted down so the whole robot and all three teal stands are in view, arm facing the camera. The earlier low side view hid depth and made grasping fail.
+- The hub plus color sensor on the left is the handheld controller lying on the table; it does not move with the arm. The arm is the assembly on the turntable.
+- `scripts/arm_daemon.py` holds one BLE connection and a live camera stream, so the arm is not re-homed between commands. Start it with `.venv/bin/python scripts/arm_daemon.py &`, then send `echo "move base=78 shoulder=-50" > /tmp/arm_cmd`. Results land in `/tmp/arm_state.json`. Commands: `move`, `rel`, `home`, `snap <path>`, `quit`. `ARM_TIMEOUT_S` sets the per-move wait.
+- Work in small steps and check a camera crop after each move.
+
+### Joints
+- Shoulder (A): -150 is fully raised and leaning back away from the stands. Moving toward 0 swings the claw forward and down over the stands. Block height on a stand is about shoulder -44 to -50.
+- Base (B): rotates the turntable. Large moves are needed: the stands are about 90 deg apart. It often stops 3-6 deg short.
+- Wrist (D): roll around the arm axis. Keep it at 0 for grasping.
+- Claw (F): positive closes (hard stop +21), negative opens (about -201 fully open). Use -150 to open wide, 20 to close. A held block makes the close stall around +10 (`reached: False`); closing all the way to about +15 means nothing was grabbed. Hub and CLI limits are (-170, 21).
+
+### Stand positions (base angle, wrist 0)
+- Right stand: base 78.
+- Front stand: base -11.
+- Left stand: about base -103 (grasp reached, but the block was knocked off; recheck centering).
+
+### Pick and place that worked (right stand to front stand)
+1. `move shoulder=-95`, `move gripper=-150` (raise, open wide).
+2. `move base=78` (over the right stand), then lower in steps: `shoulder=-70`, `-58`, `-50`. The shoulder stops near -50 when the lower jaw rests on the base frame; that is fine.
+3. `move gripper=20`. Success is the gripper stalling near +10 (`reached: False`).
+4. `move shoulder=-62`, then `-90` to lift. Confirm in the camera that the block left the stand.
+5. `move base=-11` (carry over the front stand), then lower: `shoulder=-65`, `-55`, `-48` until the block sits on the teal top.
+6. `move gripper=-120` (release), then `move shoulder=-95` and confirm the block stays on the stand.
+- Approach from above (shoulder about -90 or higher) before rotating the base, otherwise the jaws sweep the block off the stand.

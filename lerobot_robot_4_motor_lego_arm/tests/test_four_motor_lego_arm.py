@@ -78,7 +78,7 @@ class FourMotorLegoArmTests(unittest.TestCase):
             robot.reset_to_default_position()
         self.assertEqual(
             robot.shared_transport.write_calls,
-            [{"base_pan.pos": 0.0, "shoulder_tilt.pos": 0.0, "wrist_roll.pos": 0.0, "gripper.pos": -50.0}],
+            [{"base_pan.pos": 0.0, "shoulder_tilt.pos": -95.0, "wrist_roll.pos": 0.0, "gripper.pos": -50.0}],
         )
     def test_robot_type_aliases_are_registered(self) -> None:
         known_choices = RobotConfig.get_known_choices()

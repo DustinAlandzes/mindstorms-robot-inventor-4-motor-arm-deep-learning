@@ -14,7 +14,9 @@ PACKET_SIZE = 16
 BASE_LIMITS = (-270, 270)
 SHOULDER_LIMITS = (-150, 60)
 WRIST_LIMITS = (-180, 180)
-GRIPPER_LIMITS = (-50, 20)
+# Claw (port F) measured travel: +21 fully closed (hard stop) to about -201 fully open.
+# Stay above -180 because observations wrap at +/-180.
+GRIPPER_LIMITS = (-170, 21)
 OBSERVATION_PACKET_TYPE = b"O"
 
 
@@ -85,22 +87,31 @@ def read_exactly(size: int) -> bytes | None:
     return bytes(buffer)
 
 
-def initialize_arm() -> bool:
-    for motor in (motor_a, motor_b, motor_d, motor_f):
-        set_motor_limits(motor)
+# Startup pose. The shoulder is raised first so the arm never sweeps low across
+# the stands (shoulder 0 is the lowered position). Angles are not reset: the
+# motors report absolute positions, and resetting after a short stop would shift
+# the zero by a few degrees every session.
+SAFE_SHOULDER = -95
 
-    motor_b.run_target(DEFAULT_SPEED, 0, wait=False)
-    motor_a.run_target(DEFAULT_SPEED, 0, wait=False)
-    motor_d.run_target(DEFAULT_SPEED, 0, wait=False)
 
-    while not motor_a.done() or not motor_b.done() or not motor_d.done():
+def wait_done(*motors: Motor) -> bool:
+    while not all(motor.done() for motor in motors):
         if stop_requested():
             return False
         wait(10)
+    return True
 
-    motor_b.reset_angle(0)
-    motor_a.reset_angle(0)
-    motor_d.reset_angle(0)
+
+def initialize_arm() -> bool:
+    for motor in (motor_a, motor_b, motor_d, motor_f):
+        set_motor_limits(motor)
+    motor_a.run_target(DEFAULT_SPEED, SAFE_SHOULDER, wait=False)
+    if not wait_done(motor_a):
+        return False
+    motor_b.run_target(DEFAULT_SPEED, 0, wait=False)
+    motor_d.run_target(DEFAULT_SPEED, 0, wait=False)
+    if not wait_done(motor_b, motor_d):
+        return False
     motor_f.run_target(DEFAULT_SPEED, nearest_wrapped_target(motor_f, 310))
     return True
 

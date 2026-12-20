@@ -19,16 +19,17 @@ import time
 from typing import Any, Mapping
 
 KEYS = ("base_pan.pos", "shoulder_tilt.pos", "wrist_roll.pos", "gripper.pos")
-DEFAULT_POSE = {"base_pan.pos": 0.0, "shoulder_tilt.pos": 0.0, "wrist_roll.pos": 0.0, "gripper.pos": -50.0}
+DEFAULT_POSE = {"base_pan.pos": 0.0, "shoulder_tilt.pos": -95.0, "wrist_roll.pos": 0.0, "gripper.pos": -50.0}
 # Same limits as gyro/hub_receiver.py (the hub clamps too).
 LIMITS = {
     "base_pan.pos": (-270.0, 270.0),
     "shoulder_tilt.pos": (-150.0, 60.0),
     "wrist_roll.pos": (-180.0, 180.0),
-    "gripper.pos": (-50.0, 20.0),
+    "gripper.pos": (-170.0, 21.0),
 }
-GRIPPER_OPEN = 20.0
-GRIPPER_CLOSED = -50.0
+# Measured on the claw: positive closes (hard stop at +21), negative opens.
+GRIPPER_OPEN = -150.0
+GRIPPER_CLOSED = 20.0
 TOLERANCE_DEG = 6.0
 
 
