@@ -26,6 +26,7 @@ import torch  # noqa: E402
 
 import pick_place as pp  # noqa: E402
 from arm_control import KEYS  # noqa: E402
+from async_chunks import AsyncChunker  # noqa: E402
 from block_vision import find_block  # noqa: E402
 from record_scripted import IMG_H, IMG_W  # noqa: E402
 from run_policy import SAFE, connect_with_retry  # noqa: E402
@@ -52,16 +53,19 @@ def stand_of(found: tuple[float, float] | None) -> str | None:
 class RobotSession:
     def __init__(self, policy_path: str = DEFAULT_POLICY, video_dir: str | None = None,
                  on_state: Callable[[ArmState], None] | None = None,
-                 on_log: Callable[[str], None] | None = None, fps: int = 20):
+                 on_log: Callable[[str], None] | None = None, fps: int = 20, async_inference: bool | None = None):
         self.policy_path = policy_path
         self.video_dir = Path(video_dir) if video_dir else None
         self.on_state = on_state or (lambda s: None)
         self.on_log = on_log or (lambda m: None)
         self.period = 1.0 / fps
+        self.fps = fps
+        self.async_inference = async_inference
         self.state = ArmState()
         self.lock = threading.Lock()  # one robot command at a time
         self.robot = self.arm = self.policy = self.pre = self.post = None
         self.events = None
+        self.inference_s: float | None = None  # measured once at connect
         self.stop_requested = False
 
     # -- helpers --------------------------------------------------------------
@@ -116,7 +120,24 @@ class RobotSession:
         self.arm.move(shoulder=pp.SAFE_SHOULDER, gripper=pp.RELEASE, wrist=0.0)
         self._read_joints()
         self._publish(phase="idle", block=self.where())
-        self._log(f"ready ({cfg.type} on {device})")
+        self.inference_s = self._time_inference()
+        self._log(f"ready ({cfg.type} on {device}, {self.inference_s:.1f}s per action chunk)")
+
+    def _time_inference(self) -> float:
+        frame = pp.SNAP.latest(0.3)
+        image = cv2.cvtColor(cv2.resize(frame, (IMG_W, IMG_H), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB)
+        joints = self.arm.pose()
+        obs = {"observation.images.front": torch.from_numpy(image).permute(2, 0, 1).float() / 255.0,
+               "observation.state": torch.tensor([joints[k] for k in KEYS], dtype=torch.float32),
+               "task": "Put the block on the front stand."}
+        times = []
+        for _ in range(2):
+            t = time.monotonic()
+            with torch.no_grad():
+                self.policy.predict_action_chunk(self.pre(obs))
+            times.append(time.monotonic() - t)
+        self.policy.reset()
+        return times[-1]
 
     def close(self) -> None:
         try:
@@ -160,21 +181,40 @@ class RobotSession:
             self.arm.move(base=pp.STANDS[source], timeout_s=4.0)
             task = f"Put the block on the {goal} stand."
             self.policy.reset()
+
+            def predict(obs: dict) -> np.ndarray:
+                with torch.no_grad():
+                    chunk = self.policy.predict_action_chunk(self.pre(obs))
+                return self.post(chunk[0]).cpu().numpy()
+
+            # Overlapping only helps if one prediction takes under half a chunk (50 actions =
+            # 2.5 s at 20 fps). SmolVLA on an M1 takes ~1.9 s, so default to synchronous there;
+            # a faster machine or remote GPU can turn it on (async_inference=True).
+            use_async = self.async_inference
+            if use_async is None:
+                use_async = self.inference_s is not None and self.inference_s < 0.5 * self.policy.config.n_action_steps / self.fps
+            chunker = AsyncChunker(predict, fps=self.fps) if use_async else None
             t0 = time.monotonic()
             next_t = t0
             held_since = None
             placed = False
             while time.monotonic() - t0 < seconds and not self.stop_requested:
-                frame = pp.SNAP.frame
-                image = cv2.cvtColor(cv2.resize(frame, (IMG_W, IMG_H), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB)
                 joints = self._read_joints()
-                obs = {
-                    "observation.images.front": torch.from_numpy(image).permute(2, 0, 1).float() / 255.0,
-                    "observation.state": torch.tensor([joints[k] for k in KEYS], dtype=torch.float32),
-                    "task": task,
-                }
-                with torch.no_grad():
-                    action = self.post(self.policy.select_action(self.pre(obs))).squeeze().cpu().numpy()
+
+                def make_obs() -> dict:
+                    frame = pp.SNAP.frame
+                    image = cv2.cvtColor(cv2.resize(frame, (IMG_W, IMG_H), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB)
+                    return {
+                        "observation.images.front": torch.from_numpy(image).permute(2, 0, 1).float() / 255.0,
+                        "observation.state": torch.tensor([joints[k] for k in KEYS], dtype=torch.float32),
+                        "task": task,
+                    }
+
+                if chunker is not None:
+                    action = chunker.step(make_obs)
+                else:
+                    with torch.no_grad():
+                        action = self.post(self.policy.select_action(self.pre(make_obs()))).squeeze().cpu().numpy()
                 target = {k: float(np.clip(v, *SAFE[k])) for k, v in zip(KEYS, action)}
                 stalled = 4.0 <= joints["gripper.pos"] <= pp.HOLDING_MAX
                 held_since = (held_since or time.monotonic()) if stalled else None
@@ -200,6 +240,11 @@ class RobotSession:
                 self.arm.target = target
                 next_t += self.period
                 time.sleep(max(0.0, next_t - time.monotonic()))
+            if chunker is not None:
+                chunker.close()
+                st = chunker.stats
+                self._log(f"(inference {np.mean(st['inference_s']):.1f}s per chunk, {st['chunks']} chunks, "
+                          f"{st['held_steps']} steps waiting)")
             self._read_joints()
             now = self.where()
             self._publish(holding=False, block=now, phase="idle")
