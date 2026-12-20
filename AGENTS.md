@@ -107,9 +107,9 @@ pybricksdev run ble --name "Pybricks Hub" hub_diagnostics.py
 - Claw (F): positive closes (hard stop +21), negative opens (about -201 fully open). Use -150 to open wide, 20 to close. A held block makes the close stall around +10 (`reached: False`); closing all the way to about +15 means nothing was grabbed. Hub and CLI limits are (-170, 21).
 
 ### Stand positions (base angle, wrist 0)
-- Right stand: base 78.
-- Front stand: base -11.
-- Left stand: about base -103 (grasp reached, but the block was knocked off; recheck centering).
+- `STANDS` in `scripts/pick_place.py`: right 90, front -14 (the "middle" stand), left -118. These are commanded values; the base stops a few degrees short, so they sit slightly past the stand.
+- Image x/y of the block's yellow top when centered on each stand: `STAND_X` / `STAND_Y` (right 981/374, front 718/455, left 412/405). Valid only for the current camera position.
+- Don't "fix" the undershoot with exact base positioning: grasps are tuned to where the base actually stops, and exact positioning shifted every grasp by 3-5 deg and knocked the block off.
 
 ### Pick and place that worked (right stand to front stand)
 1. `move shoulder=-95`, `move gripper=-150` (raise, open wide).
@@ -119,3 +119,10 @@ pybricksdev run ble --name "Pybricks Hub" hub_diagnostics.py
 5. `move base=-11` (carry over the front stand), then lower: `shoulder=-65`, `-55`, `-48` until the block sits on the teal top.
 6. `move gripper=-120` (release), then `move shoulder=-95` and confirm the block stays on the stand.
 - Approach from above (shoulder about -90 or higher) before rotating the base, otherwise the jaws sweep the block off the stand.
+
+### Scripted controller, recording and policies
+- `scripts/pick_place.py SRC DST` (or `--cycle front left right --rounds N`) runs the scripted pick/place: camera-corrected pick angle, slow final descent, gripper-stall grasp check, slow carry, camera alignment (`block_vision.py`) before release. About 8-11 s per transfer.
+- `scripts/record_batches.sh START BATCHES [PER]` records instruction-labeled LeRobot episodes in batches (each batch is finalized). Stop between episodes with `touch /tmp/stop_recording`; never kill the recorder mid-save, it corrupts the dataset parquet files.
+- Datasets (private on Hugging Face, user `f0000`): `lego_pick_place_instruct` (60 episodes), `lego_pick_place_instruct_v2` (108: 60 + 48 random-start). Models: `f0000/lego_pick_place_smolvla` (`checkpoints/008000`, `checkpoints/v2_006000`).
+- Run a policy: `.venv/bin/python scripts/run_policy.py outputs/smolvla_hf/checkpoints/v2_006000 --task "Put the block on the middle stand." --assist --start-over-block`. `--start-over-block` is required (the policy learned that the arm starts above the block); `--assist` centers the block with the camera before release. "middle"/"center" map to "front".
+- Training runs on Colab (A100 via the `colab-other-mcp` tools): fine-tune `lerobot/smolvla_base` with `--rename_map` front->camera1 and `--policy.empty_cameras=2`. Upload checkpoints from the runtime as they appear; runtimes can disappear.

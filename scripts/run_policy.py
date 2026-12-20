@@ -32,6 +32,29 @@ SAFE = {
 }
 
 
+ALIASES = {"middle": "front", "center": "front", "centre": "front"}
+
+
+def normalize_task(task: str) -> tuple[str, str | None]:
+    """Map the instruction to the training wording ("Put the block on the X stand.") and find X."""
+    words = task.lower().replace(".", " ").split()
+    for word in words:
+        stand = ALIASES.get(word, word)
+        if stand in pp.STANDS:
+            return f"Put the block on the {stand} stand.", stand
+    return task, None
+
+
+def connect_with_retry(robot) -> None:
+    # macOS CoreBluetooth sometimes drops the first connection during service discovery.
+    try:
+        connect_with_retry(robot)
+    except Exception as error:  # noqa: BLE001
+        print(f"connect failed ({type(error).__name__}: {error}); retrying once")
+        time.sleep(2)
+        robot.connect()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("policy_path")
@@ -44,6 +67,9 @@ def main() -> None:
     parser.add_argument("--start-over-block", action="store_true",
                         help="before starting, rotate above the stand the camera sees the block on (matches how episodes were recorded)")
     args = parser.parse_args()
+    args.task, goal = normalize_task(args.task)
+    if goal is None:
+        print(f"warning: no stand named in {args.task!r}; --assist is disabled")
 
     from lerobot.configs.policies import PreTrainedConfig
     from lerobot.policies.factory import get_policy_class, make_pre_post_processors
@@ -78,7 +104,6 @@ def main() -> None:
                 arm.move(base=pp.STANDS[source], timeout_s=4.0)
                 print(f"start: block on {source} stand, base {pp.STANDS[source]:.0f}")
         policy.reset()
-        goal = next((name for name in pp.STANDS if f"{name} stand" in args.task.lower()), None)
         held_since = None
         placed = False
         period = 1.0 / args.fps

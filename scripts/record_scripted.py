@@ -17,6 +17,8 @@ Failed transfers are discarded. Start with the block on any stand:
 from __future__ import annotations
 
 import argparse
+import os
+import signal
 import sys
 import threading
 import time
@@ -90,6 +92,9 @@ def main() -> None:
     parser.add_argument("--repo-id", default="local/lego_pick_place_scripted")
     parser.add_argument("--instructions", action="store_true", help="random destination, task text names it")
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--snap-dir", help="save camera frames at each pick/place step (debugging)")
+    parser.add_argument("--random-start", action="store_true",
+                        help="before each episode (unrecorded), rotate to a random base angle so the start pose doesn't reveal the source stand")
     args = parser.parse_args()
     import random
 
@@ -106,7 +111,7 @@ def main() -> None:
         dataset = LeRobotDataset.create(args.repo_id, fps=args.fps, features=features(), root=root,
                                         robot_type="4_motor_lego_arm", use_videos=True)
 
-    pp.SNAP = pp.Camera(None)
+    pp.SNAP = pp.Camera(args.snap_dir)
     robot = FourMotorLegoArm(FourMotorLegoArmConfig(command_mode="packet_write", program_path="gyro/hub_receiver.py"))
     robot.connect()
     sampler = None
@@ -116,15 +121,28 @@ def main() -> None:
         arm = pp.Arm(robot)
         arm.move(shoulder=pp.SAFE_SHOULDER, gripper=pp.RELEASE, wrist=0.0)
         sampler = FrameSampler(arm, pp.SNAP, args.fps)
-        while saved < args.episodes:
+        while saved < args.episodes and not os.path.exists("/tmp/stop_recording"):
             if args.instructions:
                 dst = rng.choice([s for s in NEXT if s != stand])
                 task = instruction(dst)
             else:
                 dst, task = NEXT[stand], TASK
+            if args.random_start:
+                arm.move(shoulder=pp.SAFE_SHOULDER)
+                arm.move(base=rng.uniform(-130.0, 100.0), timeout_s=4.0)
             sampler.start()
+            if args.snap_dir:
+                print(f"episode attempt: {stand} -> {dst}", flush=True)
             ok = pp.transfer(arm, stand, dst)
             frames = sampler.stop()
+            if ok and pp.LAST_PICK_ATTEMPTS > 1:
+                print(f"  discarded: needed {pp.LAST_PICK_ATTEMPTS} grasp attempts (block may be held off-center)")
+                stand = dst
+                failed += 1
+                if failed >= 3:
+                    print("stopping: 3 failures, check the block")
+                    break
+                continue
             if not ok:
                 failed += 1
                 print(f"  discarded failed episode ({failed} failures)")
@@ -136,7 +154,7 @@ def main() -> None:
             from block_vision import find_block
 
             found = find_block(pp.SNAP.latest())
-            if found is None or abs(found[0] - pp.STAND_X[dst]) > 60:
+            if found is None or abs(found[0] - pp.STAND_X[dst]) > 40 or abs(found[1] - pp.STAND_Y[dst]) > 30:
                 print(f"  discarded: block not seen on {dst} stand ({found})")
                 failed += 1
                 break
@@ -147,6 +165,7 @@ def main() -> None:
             print(f"saved episode {dataset.num_episodes - 1}: {stand}->{dst}, {len(frames)} frames ({saved}/{args.episodes})")
             stand = dst
     finally:
+        signal.signal(signal.SIGINT, signal.SIG_IGN)  # never interrupt the dataset finalize
         if sampler is not None:
             sampler.running = False
         robot.disconnect()

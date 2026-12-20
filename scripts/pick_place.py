@@ -37,6 +37,7 @@ CLOSE = 20.0
 HOLDING_MAX = 13.0  # a held block stalls the claw near +10; empty closes to about +15
 APPROACH_SHOULDER = -64.0  # fast down to here, then ease the last part so the jaws do not knock the block
 SLOW_DEG_S = 60.0
+CARRY_DEG_S = 150.0  # base speed while holding the block; full speed can fling it out
 
 SNAP = None  # Camera, created in main()
 
@@ -150,9 +151,18 @@ def pick_base(stand: str) -> float:
     return STANDS[stand] + offset
 
 
+LAST_PICK_ATTEMPTS = 0
+
+
 def pick(arm: Arm, stand: str, attempts: int = 3) -> bool:
+    global LAST_PICK_ATTEMPTS
     for attempt in range(1, attempts + 1):
+        LAST_PICK_ATTEMPTS = attempt
         arm.move(shoulder=SAFE_SHOULDER, gripper=OPEN)
+        if abs(arm.pose()["base_pan.pos"] - STANDS[stand]) > 15:
+            # Coming from elsewhere: go above the stand first, then make the small
+            # camera-based correction, as in every successful recorded pick.
+            arm.move(base=STANDS[stand], timeout_s=4.0)
         arm.move(base=pick_base(stand))
         arm.move(shoulder=APPROACH_SHOULDER)
         arm.ease("shoulder", GRASP_SHOULDER)
@@ -192,9 +202,14 @@ def align_over(arm: Arm, stand: str, max_steps: int = 5) -> float | None:
     return dx
 
 
-def place(arm: Arm, stand: str) -> None:
+def place(arm: Arm, stand: str) -> bool:
     arm.move(shoulder=CARRY_SHOULDER)
-    arm.move(base=STANDS[stand])
+    snap(f"{stand}_carry_start")
+    arm.ease("base", STANDS[stand], deg_s=CARRY_DEG_S)
+    snap(f"{stand}_carry_end")
+    if arm.pose()["gripper.pos"] > HOLDING_MAX:
+        print(f"  lost the block while carrying to {stand} (gripper {arm.pose()['gripper.pos']:.0f})")
+        return False
     arm.move(shoulder=APPROACH_SHOULDER)
     arm.ease("shoulder", HOVER_SHOULDER)
     align_over(arm, stand)
@@ -203,6 +218,7 @@ def place(arm: Arm, stand: str) -> None:
     arm.move(gripper=RELEASE)
     arm.move(shoulder=SAFE_SHOULDER)
     snap(f"{stand}_placed")
+    return True
 
 
 def transfer(arm: Arm, src: str, dst: str) -> bool:
@@ -210,7 +226,8 @@ def transfer(arm: Arm, src: str, dst: str) -> bool:
     if not pick(arm, src):
         print(f"FAILED to pick from {src}")
         return False
-    place(arm, dst)
+    if not place(arm, dst):
+        return False
     print(f"moved {src} -> {dst} in {time.monotonic() - start:.1f}s")
     return True
 
