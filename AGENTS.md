@@ -6,8 +6,9 @@
 - The main program is `gyro/gyro.py`. It drives the arm locally from the hub IMU and color sensor, and also streams `O` (measured joint angles) and `A` (commanded targets) 17-byte packets (`b"A"`/`b"O"` + 4 big-endian float32) on stdout after printing `stream_start`.
 - `gyro/hub_receiver.py` is the rollout-side hub program. It reads 16-byte target packets from stdin, moves the motors, and streams `O` packets back.
 - `lerobot_robot_4_motor_lego_arm/` (robot `4_motor_lego_arm`) and `lerobot_teleoperator_lego/` (teleop `lego_teleop`) are the LeRobot plugins. They talk to the hub over Pybricks BLE.
-- `record.sh`, `train.sh`, `rollout.sh` run `lerobot-record`, `lerobot-train` and `lerobot-rollout`. Recorded data is in `outputs/lego_block_dataset_v2` (10 episodes, 30 fps).
+- `record.sh`, `train.sh`, `rollout.sh` run `lerobot-record`, `lerobot-train` and `lerobot-rollout`. The existing recorded data is in `outputs/lego_block_dataset_v2` (10 episodes, 30 fps). `record.sh` now writes new recordings to `outputs/lego_block_dataset_v3`.
 - `scripts/analyze_dataset.py` prints the dataset statistics quoted in `docs/WHY_IT_FAILED.md`.
+- `pipeline_config.zsh` holds `LEGO_FPS` (default 20), the shared control rate sourced by `record.sh` (`--dataset.fps`) and `rollout.sh` (`--fps`). Keep it equal to the fps the training dataset was recorded at and below the hub loop rate (`UPDATE_INTERVAL_MS` in `gyro/gyro.py`).
 - `gyro/hub_diagnostics.py` is a short hardware diagnostics script for checking hub state, IMU, motors, and the color sensor.
 - `test.py` is a minimal known-good BLE deployment test.
 

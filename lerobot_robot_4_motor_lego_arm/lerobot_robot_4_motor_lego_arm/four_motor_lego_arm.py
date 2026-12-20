@@ -43,6 +43,14 @@ class FourMotorLegoArm(Robot):
         self._last_command = JointPacket()
         self._last_observation = JointPacket()
         self._received_observation_packet = False
+        self._warned_no_observation = False
+
+    @property
+    def _echo_action_as_observation(self) -> bool:
+        # Echoing the commanded action as the measured state is only a fallback for the serial
+        # transport. With pybricks_ble the hub streams real telemetry, and echoing would leak the
+        # action into the observation (state) the policy is trained on.
+        return self.config.echo_last_action_as_observation and self.config.transport == "serial"
 
     @property
     def _joint_features(self) -> dict[str, type]:
@@ -148,6 +156,13 @@ class FourMotorLegoArm(Robot):
         if self.shared_transport is None:
             return
 
+        if not self.shared_transport.has_observation():
+            # No telemetry yet: keep the zero default instead of reporting it as a real reading.
+            if not self._warned_no_observation:
+                logger.warning("No observation packet received from the LEGO hub yet; reporting zeros.")
+                self._warned_no_observation = True
+            return
+
         latest_observation = self.shared_transport.read_latest_observation()
         latest_packet = JointPacket.from_action_dict(latest_observation)
         self._last_observation = latest_packet
@@ -160,7 +175,7 @@ class FourMotorLegoArm(Robot):
         else:
             self._drain_serial_packets()
 
-        if not self._received_observation_packet and self.config.echo_last_action_as_observation:
+        if not self._received_observation_packet and self._echo_action_as_observation:
             joint_observation = self._last_command.to_action_dict()
         else:
             joint_observation = self._last_observation.to_action_dict()
@@ -199,7 +214,7 @@ class FourMotorLegoArm(Robot):
                     )
 
         self._last_command = packet
-        if not self._received_observation_packet and self.config.echo_last_action_as_observation:
+        if not self._received_observation_packet and self._echo_action_as_observation:
             self._last_observation = packet
 
         return {str(key): value for key, value in packet.to_action_dict().items()}
