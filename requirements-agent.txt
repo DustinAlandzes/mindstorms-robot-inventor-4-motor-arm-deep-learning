@@ -1,0 +1,7 @@
+# Webcam/voice agent. kirocrew-client is not on PyPI:
+#   git clone https://github.com/kirodotdev/KiroCrew && pip install -e KiroCrew/packages/kirocrew-client-py
+opencv-python>=4.8
+amazon-transcribe>=0.6      # voice input via AWS Transcribe streaming (needs AWS credentials)
+sounddevice>=0.4            # microphone capture
+pytest>=7
+pytest-asyncio>=0.23
