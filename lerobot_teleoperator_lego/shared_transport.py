@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
+import struct
 import threading
 from pathlib import Path
 from typing import Protocol
@@ -13,6 +15,7 @@ from .protocol import (
     ACTION_PACKET_TYPE,
     JointPacket,
     OBSERVATION_PACKET_TYPE,
+    PACKET_FORMAT,
     PACKET_SIZE,
     STREAM_PACKET_SIZE,
     zero_action,
@@ -20,6 +23,7 @@ from .protocol import (
 
 logger = logging.getLogger(__name__)
 
+MAX_PLAUSIBLE_JOINT_VALUE = 1.0e5
 SYNC_MARKERS: tuple[bytes, ...] = (
     b"stream_start\r\n",
     b"stream_start\n",
@@ -42,6 +46,7 @@ class PacketStreamParser:
         self.latest_observation_packet = JointPacket()
         self.action_count = 0
         self.observation_count = 0
+        self.resync_count = 0
         self._sync_buffer = bytearray()
         self._packet_buffer = bytearray()
 
@@ -79,6 +84,20 @@ class PacketStreamParser:
                 latest_end = marker_end if latest_end is None else max(latest_end, marker_end)
         return latest_end
 
+    def _frame_is_plausible(self, payload: bytes) -> bool:
+        """Check a candidate frame, resynchronizing after a dropped or corrupted byte.
+
+        A frame is rejected when a joint value is non-finite or implausibly large (motor
+        angles and targets are at most a few thousand degrees), or when the byte right
+        after the frame is available and is not a packet type byte.
+        """
+        values = struct.unpack(PACKET_FORMAT, payload)
+        if not all(math.isfinite(value) and abs(value) <= MAX_PLAUSIBLE_JOINT_VALUE for value in values):
+            return False
+        if len(self._packet_buffer) > STREAM_PACKET_SIZE:
+            return self._packet_buffer[STREAM_PACKET_SIZE] in (ACTION_PACKET_TYPE, OBSERVATION_PACKET_TYPE)
+        return True
+
     def _consume_packet_bytes(self, data: bytes) -> tuple[bool, bool]:
         self._packet_buffer.extend(data)
         action_updated = False
@@ -94,6 +113,13 @@ class PacketStreamParser:
                 break
 
             payload = bytes(self._packet_buffer[1:STREAM_PACKET_SIZE])
+            if not self._frame_is_plausible(payload):
+                # Likely a false start: a dropped byte shifted the stream so a payload byte
+                # that equals b"A"/b"O" was read as a type byte. Skip one byte and rescan.
+                self.resync_count += 1
+                del self._packet_buffer[0]
+                continue
+
             del self._packet_buffer[:STREAM_PACKET_SIZE]
             packet = JointPacket.from_bytes(payload)
 
@@ -165,6 +191,9 @@ class SharedLegoHubTransport:
 
     def wait_for_first_packet(self, timeout_s: float) -> bool:
         return self._first_packet_ready.wait(timeout_s)
+
+    def has_observation(self) -> bool:
+        return self._first_packet_ready.is_set()
 
     def read_latest_action(self) -> dict[str, float]:
         with self._data_lock:

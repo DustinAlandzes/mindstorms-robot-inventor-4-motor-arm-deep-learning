@@ -121,6 +121,33 @@ class LegoTeleopTests(unittest.TestCase):
             },
         )
 
+    def test_packet_stream_parser_resyncs_after_dropped_byte(self) -> None:
+        parser = PacketStreamParser()
+        # One byte is lost from the first packet, so its frame swallows the next packet's type
+        # byte. The parser must discard it and still decode every later packet.
+        damaged = build_stream_packet(OBSERVATION_PACKET_TYPE, JointPacket(1.0, 2.0, 3.0, 4.0))
+        damaged = damaged[:5] + damaged[6:]
+        good_packets = b"".join(
+            build_stream_packet(OBSERVATION_PACKET_TYPE, JointPacket(float(i), 2.0, 3.0, 4.0))
+            for i in range(100, 104)
+        )
+
+        parser.feed(b"stream_start\n" + damaged + good_packets)
+
+        self.assertGreaterEqual(parser.resync_count, 1)
+        self.assertEqual(parser.latest_observation()["base_pan.pos"], 103.0)
+        self.assertEqual(parser.observation_count, 4)
+
+    def test_packet_stream_parser_skips_false_type_byte_inside_payload(self) -> None:
+        parser = PacketStreamParser()
+        # A stray type byte followed by non-finite floats must not be accepted as a packet.
+        valid = build_stream_packet(OBSERVATION_PACKET_TYPE, JointPacket(7.0, 8.0, 9.0, 10.0))
+
+        parser.feed(b"stream_start\n" + b"A" + b"\xff" * 16 + valid + valid)
+
+        self.assertEqual(parser.latest_observation()["base_pan.pos"], 7.0)
+        self.assertEqual(parser.observation_count, 2)
+
     @patch("lerobot_teleoperator_lego.teleop._get_shared_transport")
     def test_pybricks_mode_reads_latest_shared_action(self, get_transport) -> None:
         shared_action = {

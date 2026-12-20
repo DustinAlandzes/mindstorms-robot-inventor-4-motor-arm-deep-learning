@@ -6,6 +6,7 @@ script_dir=${0:A:h}
 cd "$script_dir"
 
 source .venv/bin/activate
+source ./pipeline_config.zsh
 
 policy_path=${POLICY_PATH:-}
 if [[ -z "$policy_path" ]]; then
@@ -26,8 +27,9 @@ camera_width=${CAMERA_WIDTH:-640}
 camera_height=${CAMERA_HEIGHT:-480}
 camera_fps=${CAMERA_FPS:-30}
 camera_preflight=${CAMERA_PREFLIGHT:-true}
-rollout_duration=${ROLLOUT_DURATION:-15}
-rollout_fps=${ROLLOUT_FPS:-15}
+rollout_duration=${ROLLOUT_DURATION:-30}
+# Must equal the fps the policy's training dataset was recorded at (see pipeline_config.zsh).
+rollout_fps=${ROLLOUT_FPS:-$LEGO_FPS}
 rollout_task=${ROLLOUT_TASK:-Pick up the LEGO block from the yellow/teal brick layer and place it in the target area.}
 rollout_device=${ROLLOUT_DEVICE:-}
 display_data=${DISPLAY_DATA:-false}
@@ -79,10 +81,9 @@ PY
     probed_fps=${camera_probe_parts[3]}
 
     if [[ "$probed_width" != "$camera_width" || "$probed_height" != "$camera_height" || "$probed_fps" != "$camera_fps" ]]; then
-        echo "Requested camera mode ${camera_width}x${camera_height}@${camera_fps} not supported; using ${probed_width}x${probed_height}@${probed_fps}."
-        camera_width="$probed_width"
-        camera_height="$probed_height"
-        camera_fps="$probed_fps"
+        echo "Camera preflight failed: requested ${camera_width}x${camera_height}@${camera_fps} but the camera reports ${probed_width}x${probed_height}@${probed_fps}." >&2
+        echo "The policy was trained on a fixed image shape, so a different mode would break its input. Fix the camera setup, or set CAMERA_WIDTH/CAMERA_HEIGHT/CAMERA_FPS to the mode used for recording, or CAMERA_PREFLIGHT=false to skip this check." >&2
+        exit 1
     fi
 fi
 
