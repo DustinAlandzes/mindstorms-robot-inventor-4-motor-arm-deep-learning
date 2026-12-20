@@ -5,12 +5,11 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "lerobot_robot_4_motor_lego_arm"
 version = "0.1.0"
-description = "LeRobot robot plugin for a 4-motor LEGO arm over a serial link."
+description = "LeRobot robot plugin for a 4-motor LEGO arm over Pybricks Bluetooth."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "lerobot",
-    "pyserial",
     "lerobot_teleoperator_lego",  # shared BLE transport and packet protocol
 ]
 

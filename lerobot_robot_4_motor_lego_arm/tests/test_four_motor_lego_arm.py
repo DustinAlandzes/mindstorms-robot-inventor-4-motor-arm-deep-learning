@@ -15,35 +15,6 @@ from lerobot_robot_4_motor_lego_arm import FourMotorLegoArm, FourMotorLegoArmCon
 from lerobot_robot_4_motor_lego_arm.protocol import JointPacket
 
 
-class FakeSerial:
-    def __init__(self, read_buffer: bytes = b""):
-        self._read_buffer = bytearray(read_buffer)
-        self.is_open = True
-        self.writes: list[bytes] = []
-
-    @property
-    def in_waiting(self) -> int:
-        return len(self._read_buffer)
-
-    def read(self, size: int) -> bytes:
-        payload = bytes(self._read_buffer[:size])
-        del self._read_buffer[:size]
-        return payload
-
-    def write(self, payload: bytes) -> int:
-        self.writes.append(payload)
-        return len(payload)
-
-    def reset_input_buffer(self) -> None:
-        return None
-
-    def reset_output_buffer(self) -> None:
-        return None
-
-    def close(self) -> None:
-        self.is_open = False
-
-
 class FakeSharedTransport:
     def __init__(self, latest_action: dict[str, float], latest_observation: dict[str, float] | None = None):
         self.latest_action = latest_action
@@ -109,68 +80,8 @@ class FourMotorLegoArmTests(unittest.TestCase):
         )
         self.assertEqual(JointPacket.from_bytes(packet.to_bytes()), packet)
 
-    @patch("lerobot_robot_4_motor_lego_arm.four_motor_lego_arm.serial.Serial")
-    def test_send_action_echoes_observation_without_telemetry(self, serial_cls) -> None:
-        fake_serial = FakeSerial()
-        serial_cls.return_value = fake_serial
-
-        robot = FourMotorLegoArm(
-            FourMotorLegoArmConfig(
-                transport="serial",
-                command_mode="packet_write",
-                port="/dev/null",
-            )
-        )
-        robot.connect()
-
-        expected_action = {
-            "base_pan.pos": 10.0,
-            "shoulder_tilt.pos": -20.0,
-            "wrist_roll.pos": 30.0,
-            "gripper.pos": 40.0,
-        }
-
-        sent_action = robot.send_action(expected_action)
-        observation = robot.get_observation()
-
-        self.assertEqual(sent_action, expected_action)
-        self.assertEqual(observation, expected_action)
-        self.assertEqual(fake_serial.writes[-1], JointPacket.from_action_dict(expected_action).to_bytes())
-
-        robot.disconnect()
-
-    @patch("lerobot_robot_4_motor_lego_arm.four_motor_lego_arm.serial.Serial")
-    def test_latest_telemetry_packet_overrides_echoed_state(self, serial_cls) -> None:
-        older_packet = JointPacket(1.0, 2.0, 3.0, 4.0).to_bytes()
-        latest_packet = JointPacket(5.0, 6.0, 7.0, 8.0).to_bytes()
-        fake_serial = FakeSerial(read_buffer=older_packet + latest_packet)
-        serial_cls.return_value = fake_serial
-
-        robot = FourMotorLegoArm(
-            FourMotorLegoArmConfig(
-                transport="serial",
-                command_mode="packet_write",
-                port="/dev/null",
-            )
-        )
-        robot.connect()
-
-        observation = robot.get_observation()
-
-        self.assertEqual(
-            observation,
-            {
-                "base_pan.pos": 5.0,
-                "shoulder_tilt.pos": 6.0,
-                "wrist_roll.pos": 7.0,
-                "gripper.pos": 8.0,
-            },
-        )
-
-        robot.disconnect()
-
-    @patch("lerobot_robot_4_motor_lego_arm.four_motor_lego_arm._get_pybricks_transport")
-    def test_observe_only_pybricks_mode_uses_shared_transport(self, get_transport) -> None:
+    @patch("lerobot_robot_4_motor_lego_arm.four_motor_lego_arm.acquire_lego_hub_transport")
+    def test_observe_only_uses_shared_transport(self, get_transport) -> None:
         shared_action = {
             "base_pan.pos": 11.0,
             "shoulder_tilt.pos": 12.0,
@@ -199,8 +110,8 @@ class FourMotorLegoArmTests(unittest.TestCase):
         robot.disconnect()
         self.assertTrue(fake_transport.released)
 
-    @patch("lerobot_robot_4_motor_lego_arm.four_motor_lego_arm._get_pybricks_transport")
-    def test_packet_write_pybricks_mode_forwards_action(self, get_transport) -> None:
+    @patch("lerobot_robot_4_motor_lego_arm.four_motor_lego_arm.acquire_lego_hub_transport")
+    def test_packet_write_forwards_action(self, get_transport) -> None:
         shared_action = {
             "base_pan.pos": 21.0,
             "shoulder_tilt.pos": 22.0,
@@ -218,8 +129,8 @@ class FourMotorLegoArmTests(unittest.TestCase):
 
         robot.disconnect()
 
-    @patch("lerobot_robot_4_motor_lego_arm.four_motor_lego_arm._get_pybricks_transport")
-    def test_pybricks_mode_does_not_echo_action_before_first_telemetry(self, get_transport) -> None:
+    @patch("lerobot_robot_4_motor_lego_arm.four_motor_lego_arm.acquire_lego_hub_transport")
+    def test_does_not_echo_action_before_first_telemetry(self, get_transport) -> None:
         action = {
             "base_pan.pos": 21.0,
             "shoulder_tilt.pos": 22.0,

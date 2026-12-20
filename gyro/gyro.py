@@ -7,8 +7,7 @@ from usys import stdout  # type: ignore[import-not-found]
 
 DEFAULT_SPEED = 1000
 DEFAULT_ACCELERATION = 800
-# Loop period. Caps fresh samples at about 20 Hz, so LEGO_FPS in pipeline_config.zsh defaults to 20.
-# If you change this, change LEGO_FPS to match.
+# Loop period: about 20 Hz, the same rate the LeRobot datasets are recorded at.
 UPDATE_INTERVAL_MS = 50
 FLAT_TOLERANCE = 10
 NOTE_FREQS = [16.35, 17.32, 18.35, 19.45, 20.60, 21.83, 23.12, 24.50, 25.96, 27.50, 29.14, 30.87]

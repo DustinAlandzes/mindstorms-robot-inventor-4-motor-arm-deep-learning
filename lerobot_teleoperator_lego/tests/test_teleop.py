@@ -148,8 +148,8 @@ class LegoTeleopTests(unittest.TestCase):
         self.assertEqual(parser.latest_observation()["base_pan.pos"], 7.0)
         self.assertEqual(parser.observation_count, 2)
 
-    @patch("lerobot_teleoperator_lego.teleop._get_shared_transport")
-    def test_pybricks_mode_reads_latest_shared_action(self, get_transport) -> None:
+    @patch("lerobot_teleoperator_lego.teleop.acquire_lego_hub_transport")
+    def test_reads_latest_shared_action(self, get_transport) -> None:
         shared_action = {
             "base_pan.pos": 9.0,
             "shoulder_tilt.pos": 8.0,

@@ -86,7 +86,6 @@ def _make_robot(args: argparse.Namespace) -> Any:
     from lerobot_robot_4_motor_lego_arm import FourMotorLegoArm, FourMotorLegoArmConfig
 
     config = FourMotorLegoArmConfig(
-        transport="pybricks_ble",
         hub_name=args.hub_name,
         program_path="gyro/hub_receiver.py",
         command_mode="packet_write",

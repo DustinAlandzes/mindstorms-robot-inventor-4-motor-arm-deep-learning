@@ -1,48 +1,15 @@
-# LeRobot LEGO Teleoperator
+# lerobot_teleoperator_lego
 
-This package exposes a third-party LeRobot teleoperator named `lego_teleop`.
+LeRobot teleoperator `lego_teleop`, plus the Pybricks Bluetooth transport and packet
+protocol shared with the robot plugin.
 
-It supports two transport modes:
+- `shared_transport.py`: one BLE connection per hub, shared by the teleoperator and the
+  robot. It uploads and starts the hub program, parses the `A` (targets) and `O`
+  (measured angles) packets the hub streams after `stream_start`, and writes 16-byte target
+  packets. On disconnect it stops the hub program so the hub stays reachable.
+- `protocol.py`: `JointPacket` (4 big-endian float32: base, shoulder, wrist, gripper),
+  action keys, and the default pose.
+- `teleop.py`: with `gyro/gyro.py` on the hub, the hub is a handheld controller and its
+  streamed targets are the actions.
 
-- `pybricks_ble`: the default for this repo. It connects to a Pybricks hub over BLE using `pybricksdev`, starts `gyro/gyro.py`, and decodes the streamed 4-float packets.
-- `serial`: fallback for a plain serial bridge.
-
-Install it into the same Python environment as `lerobot`:
-
-```bash
-uv pip install --python .venv/bin/python -e ./lerobot_teleoperator_lego
-```
-
-Then verify LeRobot can discover it:
-
-```bash
-lerobot-record --help
-```
-
-You should see `lego_teleop` listed under `--teleop.type` choices.
-
-## One-Hub Recording
-
-For this repo's current recording setup, one LEGO hub plays both roles:
-
-1. `gyro/gyro.py` reads the IMU and color sensor.
-2. The same script moves the motors locally.
-3. The same script streams the resulting joint targets to the PC.
-
-LeRobot still instantiates both a teleoperator and a robot, but in this mode they share one BLE connection and one hub-side program.
-
-## Example
-
-```bash
-lerobot-record \
-	--teleop.type=lego_teleop \
-	--teleop.transport=pybricks_ble \
-	--robot.type=4_motor_lego_arm \
-	--robot.transport=pybricks_ble \
-	--robot.command_mode=observe_only \
-	--robot.cameras="{ front: {type: opencv, index_or_path: 0, width: 640, height: 480, fps: 30}}" \
-	--dataset.repo_id=local/lego_block_dataset \
-	--dataset.num_episodes=1
-```
-
-`observe_only` is important for the current one-hub recording path: the hub is already controlling itself, so LeRobot should not try to drive it again.
+Tests: `.venv/bin/python -m unittest discover -s lerobot_teleoperator_lego/tests`
