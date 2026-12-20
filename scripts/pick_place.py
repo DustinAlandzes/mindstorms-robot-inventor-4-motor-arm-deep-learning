@@ -57,6 +57,8 @@ class Camera:
         self.cap = cv2.VideoCapture(0)
         self.frame = None
         self.writer = None
+        self.video_path = video_path
+        self.frame_times: list[float] = []  # wall-clock time of each written frame, for syncing videos
         if video_path:
             w = int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH))
             h = int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
@@ -71,6 +73,7 @@ class Camera:
                 self.frame = frame
                 if self.writer is not None:
                     self.writer.write(frame)
+                    self.frame_times.append(time.time())
 
     def snap(self, name: str) -> None:
         if self.out and self.frame is not None:
@@ -86,6 +89,9 @@ class Camera:
         self.cap.release()
         if self.writer is not None:
             self.writer.release()
+            import json
+
+            Path(self.video_path + ".times.json").write_text(json.dumps(self.frame_times))
 
 
 def snap(name: str) -> None:
