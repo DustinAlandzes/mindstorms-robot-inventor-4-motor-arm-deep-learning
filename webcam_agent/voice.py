@@ -57,7 +57,7 @@ class TranscribeListener:
         )
         results: list[tuple[bool, str]] = []
 
-        class Handler(TranscriptResultStreamHandler):
+        class Handler(TranscriptResultStreamHandler):  # type: ignore[misc]
             async def handle_transcript_event(self, transcript_event: TranscriptEvent) -> None:
                 for result in transcript_event.transcript.results:
                     if result.alternatives:
