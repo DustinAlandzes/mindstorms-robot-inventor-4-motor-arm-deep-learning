@@ -48,7 +48,7 @@ def normalize_task(task: str) -> tuple[str, str | None]:
 def connect_with_retry(robot) -> None:
     # macOS CoreBluetooth sometimes drops the first connection during service discovery.
     try:
-        connect_with_retry(robot)
+        robot.connect()
     except Exception as error:  # noqa: BLE001
         print(f"connect failed ({type(error).__name__}: {error}); retrying once")
         time.sleep(2)
@@ -90,7 +90,7 @@ def main() -> None:
     Path(args.video).parent.mkdir(parents=True, exist_ok=True)
     pp.SNAP = pp.Camera(None, args.video)
     robot = FourMotorLegoArm(FourMotorLegoArmConfig(command_mode="packet_write", program_path="gyro/hub_receiver.py"))
-    robot.connect()
+    connect_with_retry(robot)
     log = []
     try:
         arm = pp.Arm(robot)
