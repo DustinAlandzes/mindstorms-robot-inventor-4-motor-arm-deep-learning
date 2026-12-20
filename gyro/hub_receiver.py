@@ -102,6 +102,7 @@ def initialize_arm() -> bool:
     motor_a.reset_angle(0)
     motor_d.reset_angle(0)
     motor_f.run_target(DEFAULT_SPEED, nearest_wrapped_target(motor_f, 310))
+    return True
 
 
 def apply_targets(base: float, shoulder: float, wrist: float, gripper: float) -> None:
