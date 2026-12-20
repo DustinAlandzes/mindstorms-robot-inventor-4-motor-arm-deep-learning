@@ -39,6 +39,10 @@ def main() -> None:
     parser.add_argument("--fps", type=int, default=20)
     parser.add_argument("--video", default="outputs/videos/policy_run.mp4")
     parser.add_argument("--task", default=TASK, help="instruction text (SmolVLA); ACT ignores it")
+    parser.add_argument("--assist", action="store_true",
+                        help="when the policy is about to release, center the block over the named stand with the camera, place it, and stop")
+    parser.add_argument("--start-over-block", action="store_true",
+                        help="before starting, rotate above the stand the camera sees the block on (matches how episodes were recorded)")
     args = parser.parse_args()
 
     from lerobot.configs.policies import PreTrainedConfig
@@ -65,7 +69,18 @@ def main() -> None:
     try:
         arm = pp.Arm(robot)
         arm.move(shoulder=pp.SAFE_SHOULDER, gripper=pp.RELEASE, wrist=0.0)
+        if args.start_over_block:
+            from block_vision import find_block
+
+            found = find_block(pp.SNAP.latest(0.3))
+            if found is not None:
+                source = min(pp.STAND_X, key=lambda n: abs(pp.STAND_X[n] - found[0]))
+                arm.move(base=pp.STANDS[source], timeout_s=4.0)
+                print(f"start: block on {source} stand, base {pp.STANDS[source]:.0f}")
         policy.reset()
+        goal = next((name for name in pp.STANDS if f"{name} stand" in args.task.lower()), None)
+        held_since = None
+        placed = False
         period = 1.0 / args.fps
         t0 = time.monotonic()
         next_t = t0
@@ -84,6 +99,22 @@ def main() -> None:
             if time.monotonic() - t_inf > 0.2:
                 print(f"  slow inference step: {time.monotonic() - t_inf:.2f}s at t={time.monotonic() - t0:.1f}")
             target = {k: float(np.clip(v, *SAFE[k])) for k, v in zip(KEYS, action)}
+            # Holding = claw stalled on the block (about +5..+13) for 0.5 s. Open is strongly
+            # negative and empty-closed is about +15; closing or opening passes this band quickly.
+            stalled = 4.0 <= state["gripper.pos"] <= pp.HOLDING_MAX
+            held_since = (held_since or time.monotonic()) if stalled else None
+            holding = held_since is not None and time.monotonic() - held_since > 0.5
+            releasing = target["gripper.pos"] < 0 and state["shoulder_tilt.pos"] > -60
+            if args.assist and holding and releasing and goal is not None:
+                print(f"  t={time.monotonic() - t0:.1f}: policy releasing at base {state['base_pan.pos']:.0f}; camera-assisted place on {goal}")
+                arm.target = {**target, "gripper.pos": pp.CLOSE}
+                arm.ease("shoulder", pp.HOVER_SHOULDER)
+                pp.align_over(arm, goal)
+                arm.ease("shoulder", pp.PLACE_SHOULDER)
+                arm.move(gripper=pp.RELEASE)
+                arm.move(shoulder=pp.SAFE_SHOULDER)
+                placed = True
+                break
             robot.send_action(target)
             arm.target = target
             log.append((round(time.monotonic() - t0, 2), [round(target[k]) for k in KEYS], [round(state[k]) for k in KEYS]))
@@ -92,6 +123,13 @@ def main() -> None:
     except KeyboardInterrupt:
         print("stopped by user")
     finally:
+        if args.assist:
+            from block_vision import find_block
+
+            found = find_block(pp.SNAP.latest(0.5))
+            on_goal = (found is not None and goal is not None and abs(found[0] - pp.STAND_X[goal]) <= 60
+                       and abs(found[1] - pp.STAND_Y[goal]) <= 40)
+            print(f"result: placed={placed} block_at={found and tuple(round(v) for v in found)} on_{goal}={on_goal}")
         for row in log[::10]:
             print("t", row[0], "action", row[1], "state", row[2])
         robot.disconnect()
