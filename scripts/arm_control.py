@@ -16,10 +16,11 @@ from __future__ import annotations
 import argparse
 import math
 import time
-from typing import Any, Mapping
+from typing import Any
+from collections.abc import Mapping
 
-KEYS = ("base_pan.pos", "shoulder_tilt.pos", "wrist_roll.pos", "gripper.pos")
-DEFAULT_POSE = {"base_pan.pos": 0.0, "shoulder_tilt.pos": -95.0, "wrist_roll.pos": 0.0, "gripper.pos": -50.0}
+from lerobot_teleoperator_lego.protocol import ACTION_KEYS as KEYS
+from lerobot_teleoperator_lego.protocol import DEFAULT_POSE
 # Same limits as gyro/hub_receiver.py (the hub clamps too).
 LIMITS = {
     "base_pan.pos": (-270.0, 270.0),

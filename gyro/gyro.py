@@ -124,24 +124,6 @@ def initialize_arm() -> bool:
     return True
 
 
-def update_turntable(yaw: float) -> None:
-    set_target(motor_b, yaw * -3)
-
-
-def update_lift(pitch: float) -> None:
-    set_target(motor_a, clamp(pitch, -20, 50) * -3)
-
-
-def update_wrist(roll_angle: float) -> None:
-    roll = clamp(roll_angle / 90, -1, 1)
-    set_target(motor_d, roll * abs(roll) * 180)
-
-
-def update_claw(reflection: int) -> None:
-    claw_target = reflection * 0.7 - 50
-    set_target(motor_f, nearest_wrapped_target(motor_f, claw_target))
-
-
 def compute_target_packet() -> bytes:
     yaw = clamp(hub.imu.heading(), -90, 90)
     pitch, roll_angle = hub.imu.tilt()

@@ -16,7 +16,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from collections.abc import Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -29,9 +29,27 @@ from arm_control import KEYS  # noqa: E402
 from async_chunks import AsyncChunker  # noqa: E402
 from block_vision import find_block  # noqa: E402
 from record_scripted import IMG_H, IMG_W  # noqa: E402
-from run_policy import SAFE, connect_with_retry  # noqa: E402
 
 DEFAULT_POLICY = "outputs/smolvla_hf/checkpoints/v2_006000"
+# Policy actions are clamped to slightly wider than anything in the dataset; shoulder
+# max -40 keeps the jaws above the stand tops.
+SAFE = {
+    "base_pan.pos": (-135.0, 105.0),
+    "shoulder_tilt.pos": (-100.0, -40.0),
+    "wrist_roll.pos": (-5.0, 5.0),
+    "gripper.pos": (-160.0, 21.0),
+}
+from pick_place import LABEL, parse_stand  # noqa: E402,F401  (re-exported for run_policy)
+
+
+def connect_with_retry(robot) -> None:
+    # macOS CoreBluetooth sometimes drops the first connection during service discovery.
+    try:
+        robot.connect()
+    except Exception as error:  # noqa: BLE001
+        print(f"connect failed ({type(error).__name__}: {error}); retrying once")
+        time.sleep(2)
+        robot.connect()
 
 
 @dataclass
@@ -172,9 +190,9 @@ class RobotSession:
                 self._log("I can't see the block on any stand")
                 return {"ok": False, "reason": "block not visible"}
             if source == goal:
-                self._log(f"the block is already on the {goal} stand")
+                self._log(f"the block is already on the {LABEL[goal]} stand")
                 return {"ok": True, "already": True}
-            self._log(f"block is on the {source} stand, moving it to the {goal} stand")
+            self._log(f"block is on the {LABEL[source]} stand, moving it to the {LABEL[goal]} stand")
             self._publish(phase="reaching", block=source)
             # The policy learned that each move starts above the block.
             self.arm.move(shoulder=pp.SAFE_SHOULDER, gripper=pp.RELEASE, wrist=0.0)
@@ -201,7 +219,7 @@ class RobotSession:
             while time.monotonic() - t0 < seconds and not self.stop_requested:
                 joints = self._read_joints()
 
-                def make_obs() -> dict:
+                def make_obs(joints: dict = joints) -> dict:
                     frame = pp.SNAP.frame
                     image = cv2.cvtColor(cv2.resize(frame, (IMG_W, IMG_H), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB)
                     return {
@@ -227,7 +245,7 @@ class RobotSession:
                 releasing = target["gripper.pos"] < 0 and joints["shoulder_tilt.pos"] > -60
                 if holding and releasing:
                     self._publish(phase="placing")
-                    self._log(f"lining it up over the {goal} stand")
+                    self._log(f"lining it up over the {LABEL[goal]} stand")
                     self.arm.target = {**target, "gripper.pos": pp.CLOSE}
                     self.arm.ease("shoulder", pp.HOVER_SHOULDER)
                     pp.align_over(self.arm, goal)
@@ -251,9 +269,9 @@ class RobotSession:
             ok = placed and now == goal
             elapsed = time.monotonic() - t0
             if ok:
-                self._log(f"done: the block is on the {goal} stand ({elapsed:.0f}s)")
+                self._log(f"done: the block is on the {LABEL[goal]} stand ({elapsed:.0f}s)")
             elif self.stop_requested:
                 self._log("stopped")
             else:
-                self._log(f"that didn't work: the block is {'on the ' + now + ' stand' if now else 'not on a stand'}")
+                self._log(f"that didn't work: the block is {'on the ' + LABEL[now] + ' stand' if now else 'not on a stand'}")
             return {"ok": ok, "seconds": round(elapsed, 1), "block": now}

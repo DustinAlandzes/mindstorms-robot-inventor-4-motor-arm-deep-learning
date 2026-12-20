@@ -13,7 +13,7 @@ repo=${REPO:-f0000/lego_pick_place_instruct_v2}
 rm -f /tmp/stop_recording
 for b in $(seq 1 "$batches"); do
     log=/tmp/record_batch_$b.log
-    .venv/bin/python scripts/record_scripted.py --start "$stand" --episodes "$per" --instructions --random-start \
+    .venv/bin/python scripts/record_scripted.py --start "$stand" --episodes "$per" --random-start \
         --seed $((100 + b)) --root "$root" --repo-id "$repo" > "$log" 2>&1
     next=$(grep -oE "block is now on the [a-z]+ stand" "$log" | awk '{print $6}')
     saved=$(grep -c "saved episode" "$log")

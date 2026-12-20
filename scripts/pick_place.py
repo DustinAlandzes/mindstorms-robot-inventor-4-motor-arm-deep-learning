@@ -24,6 +24,17 @@ STANDS = {"right": 90.0, "front": -14.0, "left": -118.0}
 # (camera looking down at the robot from the front; see block_vision.py).
 STAND_X = {"right": 981.0, "front": 718.0, "left": 412.0}
 STAND_Y = {"right": 374.0, "front": 455.0, "left": 405.0}
+LABEL = {"left": "left", "front": "middle", "right": "right"}  # what to call each stand in messages
+ALIASES = {"middle": "front", "center": "front", "centre": "front"}
+
+
+def parse_stand(text: str) -> str | None:
+    """The stand named in free text ("middle please" -> "front"), or None."""
+    for word in text.lower().replace(".", " ").replace(",", " ").split():
+        stand = ALIASES.get(word, word)
+        if stand in STANDS:
+            return stand
+    return None
 HOVER_SHOULDER = -55.0  # block just above the stand top, used for visual alignment
 PX_PER_DEG = 3.0  # image x moves about +3 px per +1 deg of base near the stands
 ALIGN_TOL_PX = 12.0

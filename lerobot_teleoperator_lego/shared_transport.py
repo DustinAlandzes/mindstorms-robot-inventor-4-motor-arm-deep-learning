@@ -16,7 +16,6 @@ from .protocol import (
     JointPacket,
     OBSERVATION_PACKET_TYPE,
     PACKET_FORMAT,
-    PACKET_SIZE,
     STREAM_PACKET_SIZE,
     zero_action,
 )

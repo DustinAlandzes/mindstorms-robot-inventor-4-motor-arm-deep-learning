@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import struct
 from dataclasses import dataclass
-from typing import Final, Literal, Mapping, SupportsFloat
+from typing import Final, Literal, SupportsFloat
+from collections.abc import Mapping
 
 JointActionKey = Literal[
     "base_pan.pos",
@@ -30,11 +31,20 @@ OBSERVATION_PACKET_TYPE: Final[int] = ord("O")
 STREAM_PACKET_SIZE: Final[int] = PACKET_SIZE + 1
 
 
+# Matches hub_receiver.initialize_arm(): shoulder raised to -95, base/wrist at 0, claw at 310 deg (wrapped to -50).
+DEFAULT_POSE: Final[dict[str, float]] = {
+    "base_pan.pos": 0.0,
+    "shoulder_tilt.pos": -95.0,
+    "wrist_roll.pos": 0.0,
+    "gripper.pos": -50.0,
+}
+
+
 def zero_action() -> dict[str, float]:
     return {key: 0.0 for key in ACTION_KEYS}
 
 
-def build_stream_packet(packet_type: int, packet: "JointPacket") -> bytes:
+def build_stream_packet(packet_type: int, packet: JointPacket) -> bytes:
     if packet_type not in (ACTION_PACKET_TYPE, OBSERVATION_PACKET_TYPE):
         raise ValueError(f"Unknown packet type byte: {packet_type!r}")
     return bytes([packet_type]) + packet.to_bytes()

@@ -13,7 +13,7 @@ from lerobot.teleoperators.teleoperator import Teleoperator
 from .protocol import ACTION_KEYS, JointPacket, PACKET_SIZE, zero_action
 
 
-def _get_shared_transport(config: "LegoTeleopConfig"):
+def _get_shared_transport(config: LegoTeleopConfig):
     from .shared_transport import acquire_lego_hub_transport
 
     return acquire_lego_hub_transport(config)

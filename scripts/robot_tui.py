@@ -20,15 +20,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from pick_place import LABEL as STAND_LABEL  # noqa: E402
+from pick_place import parse_stand  # noqa: E402
 from rich.text import Text  # noqa: E402
 from textual import work  # noqa: E402
 from textual.app import App, ComposeResult  # noqa: E402
-from textual.containers import Horizontal, Vertical  # noqa: E402
+from textual.containers import Horizontal  # noqa: E402
 from textual.widgets import Input, RichLog, Static  # noqa: E402
 
 NAME = "brick"
-STAND_WORDS = {"left": "left", "right": "right", "front": "front", "middle": "front", "center": "front", "centre": "front"}
-STAND_LABEL = {"left": "left", "front": "middle", "right": "right"}
 # Joint angles of the stands (match scripts/pick_place.py STANDS).
 STAND_BASE = {"left": -118.0, "front": -14.0, "right": 90.0}
 
@@ -310,10 +310,10 @@ class RobotApp(App):
             self.say(f"{random.choice(CHEERS)} one lap: " + " → ".join(STAND_LABEL[s] for s in order))
             self.run_robot([("move", s) for s in order])
             return
-        goals = [STAND_WORDS[w] for w in words if w in STAND_WORDS]
-        if goals:
-            self.say(f"{random.choice(CHEERS)} → {STAND_LABEL[goals[-1]]} stand")
-            self.run_robot([("move", goals[-1])])
+        goal = parse_stand(text)
+        if goal:
+            self.say(f"{random.choice(CHEERS)} → {STAND_LABEL[goal]} stand")
+            self.run_robot([("move", goal)])
             return
         self.say("hmm, I only know how to move the block to the [b]left[/b], [b]middle[/b] or [b]right[/b] stand")
 

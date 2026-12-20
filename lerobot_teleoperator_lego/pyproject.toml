@@ -12,8 +12,6 @@ dependencies = [
     "pyserial",
 ]
 
-[project.scripts]
-lego-hub-smoke-test = "lerobot_teleoperator_lego.smoke_test:main"
 
 [tool.setuptools]
 packages = ["lerobot_teleoperator_lego"]

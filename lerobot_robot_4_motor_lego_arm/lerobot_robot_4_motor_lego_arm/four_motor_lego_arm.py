@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import logging
 from functools import cached_property
-from typing import Any
 
 import serial  # type: ignore[import-untyped]
 

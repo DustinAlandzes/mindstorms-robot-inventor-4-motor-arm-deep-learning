@@ -1,9 +1,7 @@
 """Record LeRobot episodes of the scripted pick-and-place (scripts/pick_place.py).
 
-One episode = one transfer. With --instructions, the destination is chosen at random
-from the other two stands and the episode's task text names it
-("Put the block on the left stand."), for language-conditioned policies such as SmolVLA.
-Without it, the fixed rotation front -> left -> right -> front is used.
+One episode = one transfer. The destination is chosen at random from the other two
+stands and the episode's task text names it ("Put the block on the left stand.").
 
 Each frame (sampled at a fixed --fps by a background thread):
   action             = joint targets the controller is commanding
@@ -31,10 +29,6 @@ import numpy as np  # noqa: E402
 
 import pick_place as pp  # noqa: E402
 from arm_control import KEYS  # noqa: E402
-
-NEXT = {"front": "left", "left": "right", "right": "front"}
-TASK = "Move the block to the next stand (front to left, left to right, right to front)."
-
 
 def instruction(dst: str) -> str:
     return f"Put the block on the {dst} stand."
@@ -85,12 +79,11 @@ class FrameSampler:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--start", choices=sorted(NEXT), required=True, help="stand the block is on now")
+    parser.add_argument("--start", choices=sorted(pp.STANDS), required=True, help="stand the block is on now")
     parser.add_argument("--episodes", type=int, default=10)
     parser.add_argument("--fps", type=int, default=20)
     parser.add_argument("--root", default="outputs/lego_pick_place_scripted")
     parser.add_argument("--repo-id", default="local/lego_pick_place_scripted")
-    parser.add_argument("--instructions", action="store_true", help="random destination, task text names it")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--snap-dir", help="save camera frames at each pick/place step (debugging)")
     parser.add_argument("--random-start", action="store_true",
@@ -122,11 +115,8 @@ def main() -> None:
         arm.move(shoulder=pp.SAFE_SHOULDER, gripper=pp.RELEASE, wrist=0.0)
         sampler = FrameSampler(arm, pp.SNAP, args.fps)
         while saved < args.episodes and not os.path.exists("/tmp/stop_recording"):
-            if args.instructions:
-                dst = rng.choice([s for s in NEXT if s != stand])
-                task = instruction(dst)
-            else:
-                dst, task = NEXT[stand], TASK
+            dst = rng.choice([s for s in pp.STANDS if s != stand])
+            task = instruction(dst)
             if args.random_start:
                 arm.move(shoulder=pp.SAFE_SHOULDER)
                 arm.move(base=rng.uniform(-130.0, 100.0), timeout_s=4.0)

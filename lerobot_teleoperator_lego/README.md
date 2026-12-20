@@ -46,19 +46,3 @@ lerobot-record \
 ```
 
 `observe_only` is important for the current one-hub recording path: the hub is already controlling itself, so LeRobot should not try to drive it again.
-
-## Smoke Test
-
-This package also installs a small debug CLI:
-
-```bash
-.venv/bin/lego-hub-smoke-test watch
-```
-
-To exercise the future packet-receiver path instead:
-
-```bash
-.venv/bin/lego-hub-smoke-test send --base-pan 15 --shoulder-tilt -10 --wrist-roll 20 --gripper 5 --expect-echo
-```
-
-That command starts `gyro/hub_receiver.py`, sends a packet from the Mac, and optionally prints the echoed observation packet.
