@@ -1,0 +1,8 @@
+# Simulation dependencies (separate from requirements.txt, which is a macOS-only pybricksdev freeze)
+mujoco>=3.1
+gymnasium>=0.29
+numpy>=1.24
+pytest>=7
+imageio>=2.30
+# Optional: LeRobotDataset export in sim/record_demos.py
+# lerobot

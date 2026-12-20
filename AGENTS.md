@@ -2,8 +2,12 @@
 
 ## Project
 
-- This repo contains a Pybricks Python port of a Mindstorms Robot Inventor 4-motor arm controller.
-- The main program is `gyro/gyro.py`.
+- This repo contains a Pybricks Python port of a Mindstorms Robot Inventor 4-motor arm controller, plus a LeRobot data collection, training and rollout pipeline built on top of it.
+- The main program is `gyro/gyro.py`. It drives the arm locally from the hub IMU and color sensor, and also streams `O` (measured joint angles) and `A` (commanded targets) 17-byte packets (`b"A"`/`b"O"` + 4 big-endian float32) on stdout after printing `stream_start`.
+- `gyro/hub_receiver.py` is the rollout-side hub program. It reads 16-byte target packets from stdin, moves the motors, and streams `O` packets back.
+- `lerobot_robot_4_motor_lego_arm/` (robot `4_motor_lego_arm`) and `lerobot_teleoperator_lego/` (teleop `lego_teleop`) are the LeRobot plugins. They talk to the hub over Pybricks BLE.
+- `record.sh`, `train.sh`, `rollout.sh` run `lerobot-record`, `lerobot-train` and `lerobot-rollout`. The existing recorded data is in `outputs/lego_block_dataset_v2` (10 episodes, 30 fps). `record.sh` now writes new recordings to `outputs/lego_block_dataset_v3`.
+- `scripts/analyze_dataset.py` prints the dataset statistics quoted in `docs/WHY_IT_FAILED.md`.
 - `pipeline_config.zsh` holds `LEGO_FPS` (default 20), the shared control rate sourced by `record.sh` (`--dataset.fps`) and `rollout.sh` (`--fps`). Keep it equal to the fps the training dataset was recorded at and below the hub loop rate (`UPDATE_INTERVAL_MS` in `gyro/gyro.py`).
 - `gyro/hub_diagnostics.py` is a short hardware diagnostics script for checking hub state, IMU, motors, and the color sensor.
 - `test.py` is a minimal known-good BLE deployment test.
@@ -14,7 +18,7 @@
 - Validate Python syntax with:
 
 ```zsh
-source .venv/bin/activate && python -m py_compile gyro/gyro.py gyro/hub_diagnostics.py
+source .venv/bin/activate && python -m py_compile gyro/gyro.py gyro/hub_receiver.py gyro/hub_diagnostics.py
 ```
 
 ## Run Commands
@@ -76,3 +80,14 @@ pybricksdev run ble --name "Pybricks Hub" hub_diagnostics.py
 - One remaining review concern is that startup waits in `initialize_arm()` do not currently have a dedicated abort path.
 - Do not add an automatic timeout casually; that could bypass IMU calibration and make control behavior worse.
 - If this area is changed later, prefer a manual abort path during startup over an auto-continue timeout.
+
+## Simulation
+
+- `sim/` is a MuJoCo + Gymnasium model of the arm (`LegoArm4Motor-v0`). It is separate from the hub code and never imports `pybricks`.
+- `LegoArm4Motor-lerobot-v0` matches the real dataset schema (`outputs/lego_block_dataset_v2/meta/info.json`): 30 fps, `observation.state` (4,), `observation.images.front` (480, 640, 3), names `base_pan.pos, shoulder_tilt.pos, wrist_roll.pos, gripper.pos`. It also emulates the 20 Hz hub update rate and a 3 step action latency. `sim.record_demos` writes this schema by default. Keep `sim/lego_arm_env.py` constants in sync with `info.json` (`tests/test_sim.py` checks it).
+- `sim/teleop_mapping.py` mirrors the mapping in `gyro/gyro.py`. If you change the mapping constants in `gyro.py`, update it; `tests/test_sim.py` fails on drift.
+- Install with `pip install -r requirements-sim.txt` (not `requirements.txt`, which is a macOS-only freeze).
+- Tests: `source .venv/bin/activate && python -m pytest -q` (`pytest.ini` limits collection to `tests/`). The plugin tests in `lerobot_robot_4_motor_lego_arm/tests` and `lerobot_teleoperator_lego/tests` need `lerobot` installed; run them explicitly, for example `python -m pytest lerobot_teleoperator_lego/tests`. Rendering tests skip without offscreen GL (`MUJOCO_GL=egl` or `osmesa`).
+- Record scripted demos: `python -m sim.record_demos --episodes 2 --out outputs/demos`.
+- See `sim/README.md` for assumptions and `docs/WHY_IT_FAILED.md` for the failure analysis.
+
