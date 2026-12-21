@@ -11,16 +11,17 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable
+from contextlib import ExitStack
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import cv2
 import numpy as np
 
-from .arm import HOLDING_MAX, LABEL, STANDS, Arm
-from .camera import Camera
-from .bluetooth import KEYS, Hub
+from .arm import CLOSE, HOLDING_MAX, STANDS, connect_arm, stand_name
+from .bluetooth import KEYS
 
-DEFAULT_POLICY = "outputs/smolvla_hf/checkpoints/v2_006000"
+DEFAULT_POLICY = str(Path(__file__).resolve().parents[1] / "outputs/smolvla_hf/checkpoints/v2_006000")
 IMG_W, IMG_H = 640, 360  # dataset image size
 FPS = 20
 # Policy actions are clamped to slightly wider than anything in the dataset; shoulder
@@ -80,10 +81,11 @@ class Session:
         self.state = ArmState()
         self.lock = threading.Lock()  # one robot command at a time
         self.stop_requested = False
-        self.hub = self.camera = self.arm = None
+        self.arm = None
+        self._resources = ExitStack()
 
     def log(self, message: str) -> None:
-        self.on_log(message)
+        self.on_log(message)  # on_log may be replaced after connect (the chat app does)
 
     def publish(self, **changes) -> None:
         for key, value in changes.items():
@@ -100,21 +102,15 @@ class Session:
         self.publish(phase="warming up")
         self.log("loading the policy (first load takes a few seconds)")
         self.policy, self.pre, self.post = load_policy(self.policy_path)
-        self.camera = Camera(video=self.video)
         self.log("connecting to the hub over Bluetooth")
-        self.hub = Hub()
-        self.hub.connect()
-        self.arm = Arm(self.hub, self.camera, log=self.log)
+        self.arm = self._resources.enter_context(connect_arm(self.video, log=self.log))
         self.arm.raise_clear()
         self.read_joints()
         self.publish(phase="idle", block=self.where())
         self.log(f"ready ({self.policy.config.type} on {self.policy.config.device})")
 
     def close(self) -> None:
-        if self.hub:
-            self.hub.close()
-        if self.camera:
-            self.camera.close()
+        self._resources.close()
         self.publish(phase="offline")
 
     # -- commands -------------------------------------------------------------------
@@ -137,9 +133,9 @@ class Session:
                 self.log("I can't see the block on any stand")
                 return {"ok": False, "reason": "block not visible"}
             if source == goal:
-                self.log(f"the block is already on the {LABEL[goal]} stand")
+                self.log(f"the block is already on {stand_name(goal)}")
                 return {"ok": True, "already": True}
-            self.log(f"block is on the {LABEL[source]} stand, moving it to the {LABEL[goal]} stand")
+            self.log(f"block is on {stand_name(source)}, moving it to {stand_name(goal)}")
             self.publish(phase="reaching", block=source)
             self.arm.raise_clear()
             self.arm.move(base=STANDS[source], timeout_s=4.0)
@@ -150,18 +146,18 @@ class Session:
             ok = placed and now == goal
             elapsed = time.monotonic() - t0
             if ok:
-                self.log(f"done: the block is on the {LABEL[goal]} stand ({elapsed:.0f}s)")
+                self.log(f"done: the block is on {stand_name(goal)} ({elapsed:.0f}s)")
             elif self.stop_requested:
                 self.log("stopped")
             else:
-                self.log(f"that didn't work: the block is {'on the ' + LABEL[now] + ' stand' if now else 'not on a stand'}")
+                self.log(f"that didn't work: the block is {'on ' + stand_name(now) if now else 'not on a stand'}")
             return {"ok": ok, "seconds": round(elapsed, 1), "block": now}
 
     # -- internals ------------------------------------------------------------------
     def _observation(self, joints: dict[str, float], task: str) -> dict:
         import torch
 
-        image = dataset_image(self.camera.frame)
+        image = dataset_image(self.arm.camera.frame)
         return {
             "observation.images.front": torch.from_numpy(image).permute(2, 0, 1).float() / 255.0,
             "observation.state": torch.tensor([joints[k] for k in KEYS], dtype=torch.float32),
@@ -197,8 +193,8 @@ class Session:
                 if holding and target["gripper.pos"] < 0 and joints["shoulder_tilt.pos"] > -60:
                     # The policy is about to let go: center the block with the camera first.
                     self.publish(phase="placing")
-                    self.log(f"lining it up over the {LABEL[goal]} stand")
-                    self.arm.target = {**target, "gripper.pos": 20.0}
+                    self.log(f"lining it up over {stand_name(goal)}")
+                    self.arm.target = {**target, "gripper.pos": CLOSE}
                     self.arm.release_over(goal)
                     return True
                 self.arm.send(target)

@@ -26,3 +26,6 @@ python_files = ["*_test.py"]
 [tool.ruff]
 line-length = 120
 extend-exclude = ["outputs", "client"]
+
+[tool.ruff.lint]
+select = ["F", "E9", "B", "UP", "SIM"]

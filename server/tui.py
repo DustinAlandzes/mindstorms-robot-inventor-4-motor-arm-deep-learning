@@ -14,8 +14,7 @@ from textual.app import App, ComposeResult
 from textual.containers import Horizontal
 from textual.widgets import Input, RichLog, Static
 
-from .arm import LABEL as STAND_LABEL
-from .arm import STANDS, parse_stand
+from .arm import JOINT, LABEL, STANDS, parse_stand, stand_name
 from .policy import ArmState
 
 NAME = "brick"
@@ -60,7 +59,7 @@ def render_scene(joints: dict, block: str | None, holding: bool, phase: str) -> 
         puts(col - 3, STAND_TOP, "▄▄▄▄▄▄▄", "bold dark_cyan")
         for y in range(STAND_TOP + 1, H - 2):
             puts(col - 1, y, "███", "grey23")
-        puts(col - len(STAND_LABEL[name]) // 2, H - 1, STAND_LABEL[name], "grey50")
+        puts(col - len(LABEL[name]) // 2, H - 1, LABEL[name], "grey50")
         if block == name and not holding:
             puts(col - 2, STAND_TOP - 2, "▄▄▄▄▄", "bold yellow")
             puts(col - 2, STAND_TOP - 1, "█▒▒▒█", "bold cyan")
@@ -100,7 +99,7 @@ def render_scene(joints: dict, block: str | None, holding: bool, phase: str) -> 
         out.append("\n")
     claw = "holding" if holding else ("open" if gripper < -40 else "closed")
     out.append(f"base {joints.get('base_pan.pos', 0):4.0f}°  shoulder {joints.get('shoulder_tilt.pos', 0):4.0f}°  claw {claw}\n", style="grey62")
-    seen = {None: "not seen", "held": "in the claw"}.get(block, f"on {STAND_LABEL.get(block, block)}")
+    seen = {None: "not seen", "held": "in the claw"}.get(block, f"on {LABEL.get(block, block)}")
     out.append(f"{phase}", style="bold magenta" if phase not in ("idle", "offline") else "grey62")
     out.append(f" · block {seen}", style="grey62")
     return out
@@ -119,16 +118,15 @@ class DemoSession:
 
     def _animate(self, seconds: float, **targets) -> None:
         start = dict(self.state.joints)
-        keys = {"base": "base_pan.pos", "shoulder": "shoulder_tilt.pos", "gripper": "gripper.pos"}
         t0 = time.monotonic()
         while (t := (time.monotonic() - t0) / seconds) < 1 and not self.stop_requested:
             ease = 0.5 - 0.5 * math.cos(math.pi * t)
             for k, v in targets.items():
-                self.state.joints[keys[k]] = start[keys[k]] + (v - start[keys[k]]) * ease
+                self.state.joints[JOINT[k]] = start[JOINT[k]] + (v - start[JOINT[k]]) * ease
             self.on_state(self.state)
             time.sleep(0.04)
         for k, v in targets.items():
-            self.state.joints[keys[k]] = v
+            self.state.joints[JOINT[k]] = v
         self.on_state(self.state)
 
     def connect(self) -> None:
@@ -154,9 +152,9 @@ class DemoSession:
             self.stop_requested = False
             src = self.state.block
             if src == goal:
-                self.on_log(f"the block is already on the {STAND_LABEL[goal]} stand")
+                self.on_log(f"the block is already on {stand_name(goal)}")
                 return {"ok": True, "already": True}
-            self.on_log(f"block is on the {STAND_LABEL[src]} stand, moving it to the {STAND_LABEL[goal]} stand")
+            self.on_log(f"block is on {stand_name(src)}, moving it to {stand_name(goal)}")
             t0 = time.monotonic()
             self.state.phase = "reaching"
             self._animate(1.0, shoulder=-95, gripper=-150)
@@ -168,14 +166,14 @@ class DemoSession:
             self._animate(0.8, shoulder=-90)
             self._animate(1.8, base=STANDS[goal])
             self.state.phase = "placing"
-            self.on_log(f"lining it up over the {STAND_LABEL[goal]} stand")
+            self.on_log(f"lining it up over {stand_name(goal)}")
             self._animate(1.0, shoulder=-47)
             self._animate(0.5, gripper=-120)
             self.state.holding, self.state.block = False, goal
             self._animate(0.8, shoulder=-95)
             self.state.phase = "idle"
             self.on_state(self.state)
-            self.on_log(f"done: the block is on the {STAND_LABEL[goal]} stand ({time.monotonic() - t0:.0f}s)")
+            self.on_log(f"done: the block is on {stand_name(goal)} ({time.monotonic() - t0:.0f}s)")
             return {"ok": True, "block": goal}
 
     def close(self) -> None:
@@ -285,7 +283,7 @@ class RobotApp(App):
             return
         if "where" in words:
             block = self.session.where()
-            self.say(f"the block is on the {STAND_LABEL[block]} stand" if block else "I can't see the block on any stand 🤔")
+            self.say(f"the block is on {stand_name(block)}" if block else "I can't see the block on any stand 🤔")
             return
         if any(w in ("home", "reset", "rest") for w in words):
             self.run_robot([("home", None)])
@@ -293,12 +291,12 @@ class RobotApp(App):
         if "lap" in words or "tour" in words:
             start = self.session.where() or "front"
             order = {"front": ["left", "right", "front"], "left": ["right", "front", "left"], "right": ["front", "left", "right"]}[start]
-            self.say(f"{random.choice(CHEERS)} one lap: " + " → ".join(STAND_LABEL[s] for s in order))
+            self.say(f"{random.choice(CHEERS)} one lap: " + " → ".join(LABEL[s] for s in order))
             self.run_robot([("move", s) for s in order])
             return
         goal = parse_stand(text)
         if goal:
-            self.say(f"{random.choice(CHEERS)} → {STAND_LABEL[goal]} stand")
+            self.say(f"{random.choice(CHEERS)} → {stand_name(goal)}")
             self.run_robot([("move", goal)])
             return
         self.say("hmm, I only know how to move the block to the [b]left[/b], [b]middle[/b] or [b]right[/b] stand")

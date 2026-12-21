@@ -7,10 +7,10 @@ looks through the laptop webcam, and the arm does it.
 Model: [f0000/lego_pick_place_smolvla](https://huggingface.co/f0000/lego_pick_place_smolvla) ·
 Dataset: [f0000/lego_pick_place_instruct_v2](https://huggingface.co/datasets/f0000/lego_pick_place_instruct_v2)
 
-- `client/` runs on the LEGO hub. `receiver.py` moves the motors to the targets it receives over Bluetooth.
-- `server/` runs on your computer: Bluetooth link, camera, scripted pick and place, policy, chat app.
+- [`client/`](client/README.md) runs on the LEGO hub and moves the motors to the targets it receives over Bluetooth.
+- [`server/`](server/README.md) runs on your computer: Bluetooth link, camera, scripted pick and place, policy, chat app.
 
-(As in LeRobot's remote inference, the robot is a thin client and the policy runs on a server.)
+As in LeRobot's remote inference, the robot is a thin client and the policy runs on a server.
 
 ## Setup
 
@@ -19,10 +19,8 @@ Dataset: [f0000/lego_pick_place_instruct_v2](https://huggingface.co/datasets/f00
    uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e .
    source .venv/bin/activate
    ```
-2. **Hub firmware** (once): open <https://code.pybricks.com> in Chrome, put the hub in update mode
-   (turn it off, hold the Bluetooth button, plug in USB until the light flashes colors), and choose
-   "Install Pybricks firmware" in settings. You never upload the programs yourself: `lego-arm`
-   sends `client/receiver.py` each time it connects.
+2. **Hub firmware** (once): install Pybricks, see [`client/README.md`](client/README.md). You never
+   upload the hub program yourself: `lego-arm` sends `client/receiver.py` each time it connects.
 3. **Model:**
    ```zsh
    hf download f0000/lego_pick_place_smolvla --include "checkpoints/v2_006000/*" --local-dir outputs/smolvla_hf
@@ -72,5 +70,12 @@ lego-arm move middle        # one move from the command line
   above the block first and centers it with the camera before release. It sometimes picks the wrong stand.
 - About 2 s per prediction on an M1, so the arm pauses briefly between moves.
 - The first Bluetooth connection on macOS often drops; `lego-arm` retries once.
+
+## Development
+
+```zsh
+uv pip install --python .venv/bin/python pytest ruff
+pytest && ruff check .     # CI runs the same on every pull request
+```
 
 Hardware notes and calibration details: [`AGENTS.md`](AGENTS.md).

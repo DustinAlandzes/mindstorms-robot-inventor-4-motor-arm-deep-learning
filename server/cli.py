@@ -1,6 +1,6 @@
 """`lego-arm` command line. Run `lego-arm <command> --help` for details.
 
-    lego-arm chat [--demo] [--record DIR]      chat app (an ASCII arm follows the real one)
+    lego-arm chat [--demo] [--record FILE.mp4] chat app (an ASCII arm follows the real one)
     lego-arm move middle                       one move with the trained policy
     lego-arm pick-place front left             one scripted move (no policy)
     lego-arm record --start front --episodes 60 --root outputs/ds --repo-id you/ds
@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import sys
 import time
+
 
 def _session(args):
     from .policy import Session
@@ -60,9 +61,7 @@ def move(args) -> None:
 
 
 def pick_place(args) -> None:
-    from .arm import Arm
-    from .bluetooth import Hub
-    from .camera import Camera
+    from .arm import connect_arm
 
     if args.cycle:
         order = args.cycle * args.rounds + [args.cycle[0]]
@@ -71,10 +70,7 @@ def pick_place(args) -> None:
         moves = [tuple(args.stands)]
     else:
         sys.exit("give SRC DST or --cycle")
-    camera, hub = Camera(video=args.video), Hub()
-    try:
-        hub.connect()
-        arm = Arm(hub, camera)
+    with connect_arm(args.video) as arm:
         arm.raise_clear()
         t0, done = time.monotonic(), 0
         for src, dst in moves:
@@ -82,9 +78,6 @@ def pick_place(args) -> None:
                 break
             done += 1
         print(f"{done}/{len(moves)} transfers in {time.monotonic() - t0:.1f}s")
-    finally:
-        hub.close()
-        camera.close()
 
 
 def record(args) -> None:

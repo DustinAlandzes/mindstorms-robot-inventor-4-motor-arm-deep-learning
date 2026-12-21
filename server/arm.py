@@ -7,7 +7,8 @@ the robot means re-measuring STANDS, STAND_X and STAND_Y.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 
 from .camera import Camera, find_block
 from .bluetooth import KEYS, Hub
@@ -51,6 +52,11 @@ def parse_stand(text: str) -> str | None:
         if stand in STANDS:
             return stand
     return None
+
+
+def stand_name(stand: str) -> str:
+    """How a stand is called in messages: "the middle stand"."""
+    return f"the {LABEL[stand]} stand"
 
 
 def stand_of(found: tuple[float, float] | None) -> str | None:
@@ -206,3 +212,15 @@ class Arm:
         if found is None:
             return STANDS[stand]
         return STANDS[stand] + max(-10.0, min(10.0, (found[0] - STAND_X[stand]) / PX_PER_DEG))
+
+
+@contextmanager
+def connect_arm(video: str | None = None, log: Callable[[str], None] = print) -> Iterator[Arm]:
+    """Connect to the hub and open the webcam (optionally recording to `video`); close both after."""
+    camera, hub = Camera(video=video), Hub()
+    try:
+        hub.connect()
+        yield Arm(hub, camera, log=log)
+    finally:
+        hub.close()
+        camera.close()

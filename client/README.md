@@ -4,7 +4,7 @@
 
 Pybricks receives programs over Bluetooth when they run.
 
-`lego-arm` sends `receiver.py` and starts it every time it connect.
+`lego-arm` sends `receiver.py` and starts it every time it connects.
 
 
 Everything else in the repo runs on your computer.
@@ -16,7 +16,7 @@ The hub needs Pybricks firmware instead of the LEGO firmware (you can switch bac
 1. Open <https://code.pybricks.com> in Chrome or Edge.
 2. Turn the hub off. 
 3. Hold the Bluetooth button and plug it into your computer with a USB
-   cable that carries data (a charge-only cable or USB-C hub port won't work
+   cable that carries data (a charge-only cable or USB-C hub port won't work)
    * Let go when the light flashes colors: the hub is in update (DFU) mode.
 4. In Pybricks Code, open the settings and choose "Install Pybricks firmware".
    * Keep the default hub name, `Pybricks Hub`.

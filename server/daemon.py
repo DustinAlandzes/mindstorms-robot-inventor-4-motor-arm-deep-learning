@@ -17,9 +17,7 @@ from pathlib import Path
 
 import cv2
 
-from .arm import JOINT, Arm
-from .camera import Camera
-from .bluetooth import DEFAULT_POSE, Hub
+from .arm import JOINT, connect_arm
 
 CMD_FIFO = "/tmp/arm_cmd"
 STATE_FILE = "/tmp/arm_state.json"
@@ -30,51 +28,45 @@ def run() -> None:
     if os.path.exists(CMD_FIFO):
         os.remove(CMD_FIFO)
     os.mkfifo(CMD_FIFO)
-    camera, hub = Camera(), Hub()
+    timeout_s = float(os.environ.get("ARM_TIMEOUT_S", "4"))
     seq = 0
     try:
-        hub.connect()
-        arm = Arm(hub, camera)
+        with connect_arm() as arm:
 
-        def report(**extra) -> None:
-            state = {"seq": seq, "target": arm.target, "pose": arm.pose(), **extra}
-            Path(STATE_FILE).write_text(json.dumps(state))
-            print(json.dumps(state), flush=True)
+            def report(**extra) -> None:
+                state = {"seq": seq, "target": arm.target, "pose": arm.pose(), **extra}
+                Path(STATE_FILE).write_text(json.dumps(state))
+                print(json.dumps(state), flush=True)
 
-        def go(targets: dict[str, float]) -> bool:
-            names = {v: k for k, v in JOINT.items()}
-            pose = arm.move(timeout_s=float(os.environ.get("ARM_TIMEOUT_S", "4")), **{names[k]: v for k, v in targets.items()})
-            return all(abs(pose[k] - arm.target[k]) <= TOLERANCE for k in targets)
+            def go(**joints: float) -> bool:
+                pose = arm.move(timeout_s=timeout_s, **joints)
+                return all(abs(pose[JOINT[k]] - arm.target[JOINT[k]]) <= TOLERANCE for k in joints)
 
-        go(DEFAULT_POSE)
-        report(cmd="startup")
-        while True:
-            with open(CMD_FIFO) as fifo:
-                lines = [line.strip() for line in fifo if line.strip()]
-            for line in lines:
-                seq += 1
-                cmd, *args = line.split()
-                try:
-                    if cmd == "quit":
-                        report(cmd=line)
-                        return
-                    if cmd == "snap":
-                        report(cmd=line, saved=bool(cv2.imwrite(args[0], camera.latest(0.3))))
-                        continue
-                    values = {JOINT[name]: float(v) for name, v in (a.split("=") for a in args)}
-                    if cmd == "home":
-                        targets = dict(DEFAULT_POSE)
-                    elif cmd == "move":
-                        targets = values
-                    elif cmd == "rel":
-                        targets = {k: arm.target[k] + v for k, v in values.items()}
-                    else:
-                        report(cmd=line, error="unknown command")
-                        continue
-                    report(cmd=line, reached=go(targets))
-                except Exception as error:  # keep the daemon alive on a bad command
-                    report(cmd=line, error=f"{type(error).__name__}: {error}")
+            arm.home()
+            report(cmd="startup")
+            while True:
+                with open(CMD_FIFO) as fifo:
+                    lines = [line.strip() for line in fifo if line.strip()]
+                for line in lines:
+                    seq += 1
+                    cmd, *args = line.split()
+                    try:
+                        values = {name: float(v) for name, v in (a.split("=") for a in args if "=" in a)}
+                        if cmd == "quit":
+                            report(cmd=line)
+                            return
+                        if cmd == "snap":
+                            report(cmd=line, saved=bool(cv2.imwrite(args[0], arm.camera.latest(0.3))))
+                        elif cmd == "home":
+                            arm.home()
+                            report(cmd=line)
+                        elif cmd == "move":
+                            report(cmd=line, reached=go(**values))
+                        elif cmd == "rel":
+                            report(cmd=line, reached=go(**{k: arm.target[JOINT[k]] + v for k, v in values.items()}))
+                        else:
+                            report(cmd=line, error="unknown command")
+                    except Exception as error:  # keep the daemon alive on a bad command
+                        report(cmd=line, error=f"{type(error).__name__}: {error}")
     finally:
-        hub.close()
-        camera.close()
         os.remove(CMD_FIFO)

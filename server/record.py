@@ -18,9 +18,9 @@ from pathlib import Path
 
 import numpy as np
 
-from .arm import STANDS, Arm, stand_of
+from .arm import STANDS, Arm, connect_arm, stand_of
+from .bluetooth import KEYS
 from .camera import Camera, find_block
-from .bluetooth import KEYS, Hub
 from .policy import FPS, IMG_H, IMG_W, dataset_image, instruction
 
 STOP_FILE = "/tmp/stop_recording"
@@ -69,27 +69,25 @@ class FrameSampler:
 def run(start: str, episodes: int, root: str, repo_id: str, batch: int = 20, seed: int = 0) -> None:
     """Record `episodes` transfers starting with the block on `start`."""
     rng = random.Random(seed)
-    camera, hub = Camera(), Hub()
     stand, saved = start, 0
-    try:
-        hub.connect()
-        arm = Arm(hub, camera)
+    with connect_arm() as arm:
         arm.raise_clear()
-        sampler = FrameSampler(arm, camera, FPS)
-        while saved < episodes and not os.path.exists(STOP_FILE):
-            want = min(batch, episodes - saved)
-            n, stand = _record_batch(arm, camera, sampler, rng, stand, want, Path(root), repo_id)
-            saved += n
-            if n < want:
-                break  # failures or the stop file
-        sampler.running = False
-    finally:
-        hub.close()
-        camera.close()
-        print(f"recorded {saved} episodes; the block is now on the {stand} stand")
+        sampler = FrameSampler(arm, arm.camera, FPS)
+        try:
+            while saved < episodes and not os.path.exists(STOP_FILE):
+                want = min(batch, episodes - saved)
+                n, stand = _record_batch(arm, sampler, rng, stand, want, Path(root), repo_id)
+                saved += n
+                if n < want:
+                    break  # failures, block lost, or the stop file
+        finally:
+            sampler.running = False
+            print(f"recorded {saved} episodes; the block is now on the {stand} stand")
 
 
-def _record_batch(arm, camera, sampler, rng, stand, count, root, repo_id):
+def _record_batch(arm: Arm, sampler: FrameSampler, rng: random.Random, stand: str, count: int,
+                  root: Path, repo_id: str) -> tuple[int, str]:
+    """Record up to `count` episodes into the dataset at `root`. Returns (saved, block's stand)."""
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
     if root.exists():
@@ -113,9 +111,8 @@ def _record_batch(arm, camera, sampler, rng, stand, count, root, repo_id):
                 failed += 1
                 print(f"  discarded: needed {attempt} grasp attempts")
                 continue
-            if stand_of(find_block(camera.latest())) != dst:
+            if stand_of(find_block(arm.camera.latest())) != dst:
                 print(f"  discarded: block not seen on the {dst} stand; stopping")
-                failed = 3
                 break
             for frame in frames:
                 dataset.add_frame({**frame, "task": instruction(dst)})
