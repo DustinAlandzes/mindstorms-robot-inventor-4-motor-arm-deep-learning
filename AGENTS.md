@@ -20,7 +20,7 @@ follows instructions like "Put the block on the left stand."; a terminal chat ap
   - `policy.py`: `load_policy`, `Session` (hub + camera + policy; `move_to(stand)`), `SAFE` limits.
   - `record.py`: LeRobot recording. `tui.py`: chat app + demo session. `daemon.py`: manual control.
     `chunks.py`: overlapped inference (see below). `cli.py`: `lego-arm` subcommands.
-- `docs/TRAINING.md`: record, upload, train on Colab, run. `outputs/` (gitignored): datasets,
+- `README.md`: setup, running, recording and training. `outputs/` (gitignored): datasets,
   checkpoints, videos.
 
 ## Environment
@@ -77,7 +77,7 @@ Before a run: hub on, room lit (the policy and the block detector need normal li
 - Public on Hugging Face (user `f0000`): dataset `lego_pick_place_instruct_v2` (108 episodes: 60, then
   48 random-start) and model `lego_pick_place_smolvla` (`checkpoints/008000` from the first 60,
   `checkpoints/v2_006000`, the default). Local copies in `outputs/`.
-- Training (full steps in `docs/TRAINING.md`; Colab A100 via the `colab-other-mcp` tools, ~1.5 steps/s at batch 64):
+- Training (steps in `README.md`; Colab A100 via the `colab-other-mcp` tools, ~1.5 steps/s at batch 64):
   `lerobot-train --policy.path=lerobot/smolvla_base --dataset.repo_id=... --dataset.root=... --dataset.video_backend=pyav --policy.device=cuda --policy.push_to_hub=false --policy.empty_cameras=2 --batch_size=64 --steps=8000 --save_freq=2000 --rename_map='{"observation.images.front": "observation.images.camera1"}'`.
   Upload checkpoints as they appear (runtimes can disappear); poll the runtime with short calls.
   Check ideas offline on recorded frames before paying for a training run.
