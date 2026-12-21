@@ -4,7 +4,7 @@ from pybricks.pupdevices import Motor
 from pybricks.tools import wait
 
 hub = PrimeHub()
-# Lift (A) is intentionally counterclockwise, matching gyro.py.
+# Lift (A) is intentionally counterclockwise, matching teleop.py.
 motors = [
     ("A", Motor(Port.A, Direction.COUNTERCLOCKWISE)),
     ("B", Motor(Port.B)),

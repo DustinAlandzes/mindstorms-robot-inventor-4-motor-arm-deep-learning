@@ -1,14 +1,11 @@
 """Headless test of the chat TUI in demo mode (no hardware)."""
 import asyncio
-import sys
-from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 textual = pytest.importorskip("textual")
 
-from robot_tui import RobotApp  # noqa: E402
+from lego_arm.tui import RobotApp
 
 
 def test_demo_moves_block_to_left():

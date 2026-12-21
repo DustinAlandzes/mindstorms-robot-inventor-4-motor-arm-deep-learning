@@ -1,36 +1,24 @@
-"""Chat with the LEGO arm in the terminal.
-
-    .venv/bin/python scripts/robot_tui.py            # real robot (SmolVLA + camera assist)
-    .venv/bin/python scripts/robot_tui.py --demo     # no hardware, simulated arm
-    .venv/bin/python scripts/robot_tui.py --record outputs/sessions/demo1   # also save webcam + timestamps
-
-Say things like "put it on the left", "middle please", "where is it?", "do a lap",
-"home", "stop", "help". Ctrl+C quits.
-"""
+"""Terminal chat app: an ASCII arm that follows the real joint angles, and a chat that
+turns "put it on the left" into a policy move. `lego-arm chat` starts it."""
 from __future__ import annotations
 
-import argparse
 import math
 import random
 import re
-import sys
 import threading
 import time
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+from rich.text import Text
+from textual import work
+from textual.app import App, ComposeResult
+from textual.containers import Horizontal
+from textual.widgets import Input, RichLog, Static
 
-from pick_place import LABEL as STAND_LABEL  # noqa: E402
-from pick_place import parse_stand  # noqa: E402
-from rich.text import Text  # noqa: E402
-from textual import work  # noqa: E402
-from textual.app import App, ComposeResult  # noqa: E402
-from textual.containers import Horizontal  # noqa: E402
-from textual.widgets import Input, RichLog, Static  # noqa: E402
+from .arm import LABEL as STAND_LABEL
+from .arm import STANDS, parse_stand
+from .policy import ArmState
 
 NAME = "brick"
-# Joint angles of the stands (match scripts/pick_place.py STANDS).
-STAND_BASE = {"left": -118.0, "front": -14.0, "right": 90.0}
 
 # ---------------------------------------------------------------- ascii scene
 W, H = 48, 15
@@ -40,10 +28,10 @@ STAND_TOP = 10  # row of the stand platform
 
 
 def base_to_col(base: float) -> float:
-    pts = [(-118.0, STAND_COL["left"]), (-14.0, STAND_COL["front"]), (90.0, STAND_COL["right"])]
+    pts = sorted((STANDS[name], col) for name, col in STAND_COL.items())
     if base <= pts[0][0]:
         return pts[0][1] + (base - pts[0][0]) * 0.15
-    for (a0, c0), (a1, c1) in zip(pts, pts[1:]):
+    for (a0, c0), (a1, c1) in zip(pts, pts[1:], strict=False):
         if base <= a1:
             return c0 + (c1 - c0) * (base - a0) / (a1 - a0)
     return pts[-1][1] + (base - pts[-1][0]) * 0.15
@@ -120,11 +108,9 @@ def render_scene(joints: dict, block: str | None, holding: bool, phase: str) -> 
 
 # ---------------------------------------------------------------- demo session
 class DemoSession:
-    """Simulated arm with the same interface as RobotSession, for trying the UI without hardware."""
+    """Simulated arm with the same interface as policy.Session, for trying the UI without hardware."""
 
-    def __init__(self, on_state, on_log, **_):
-        from robot_session import ArmState
-
+    def __init__(self, on_state, on_log):
         self.on_state, self.on_log = on_state, on_log
         self.state = ArmState(joints={"base_pan.pos": 0.0, "shoulder_tilt.pos": -95.0, "wrist_roll.pos": 0.0, "gripper.pos": -120.0})
         self.state.block = "front"
@@ -174,13 +160,13 @@ class DemoSession:
             t0 = time.monotonic()
             self.state.phase = "reaching"
             self._animate(1.0, shoulder=-95, gripper=-150)
-            self._animate(1.2, base=STAND_BASE[src] + random.uniform(-3, 3))
+            self._animate(1.2, base=STANDS[src] + random.uniform(-3, 3))
             self._animate(1.0, shoulder=-50)
             self._animate(0.6, gripper=10)
             self.state.holding, self.state.block, self.state.phase = True, "held", "holding"
             self.on_log("got it")
             self._animate(0.8, shoulder=-90)
-            self._animate(1.8, base=STAND_BASE[goal])
+            self._animate(1.8, base=STANDS[goal])
             self.state.phase = "placing"
             self.on_log(f"lining it up over the {STAND_LABEL[goal]} stand")
             self._animate(1.0, shoulder=-47)
@@ -217,7 +203,7 @@ class RobotApp(App):
     def __init__(self, demo: bool, session=None):
         super().__init__()
         self.demo = demo
-        self.session = session  # real RobotSession, already connected (see main)
+        self.session = session  # real policy.Session, already connected (see cli.chat)
         self.ready = session is not None
         self.busy = False
         self._state = None
@@ -344,35 +330,3 @@ class RobotApp(App):
     def on_unmount(self) -> None:
         if self.session is not None and self.busy:
             self.session.stop_requested = True
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--demo", action="store_true", help="simulated arm, no hardware")
-    parser.add_argument("--policy", default="outputs/smolvla_hf/checkpoints/v2_006000")
-    parser.add_argument("--record", help="directory for webcam.mp4, frame times and an event log (for videos)")
-    args = parser.parse_args()
-    if args.demo:
-        RobotApp(True).run()
-        return
-    # Load the model and connect in the main thread, before Textual takes over the
-    # terminal. Doing this inside the app (worker thread) hung during model loading.
-    from robot_session import RobotSession
-
-    session = RobotSession(args.policy, video_dir=args.record, on_log=lambda m: print(f"  {m}", flush=True))
-    print("starting brick…", flush=True)
-    try:
-        session.connect()
-    except Exception as error:  # noqa: BLE001
-        print(f"couldn't connect: {type(error).__name__}: {error}. Is the hub on?")
-        session.close()
-        sys.exit(1)
-    try:
-        RobotApp(False, session).run()
-    finally:
-        print("disconnecting…", flush=True)
-        session.close()
-
-
-if __name__ == "__main__":
-    main()

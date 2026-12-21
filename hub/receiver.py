@@ -9,7 +9,7 @@ from usys import stdin, stdout  # type: ignore[import-not-found]
 DEFAULT_SPEED = 1000
 DEFAULT_ACCELERATION = 800
 PACKET_SIZE = 16
-# Travel limits in motor degrees, from the gyro.py teleop mapping (yaw*-3, clamp(pitch)*-3, wrist, claw).
+# Travel limits in motor degrees, from the teleop.py mapping (yaw*-3, clamp(pitch)*-3, wrist, claw).
 # Out-of-range or NaN targets from the host are clamped so a bad packet cannot drive a joint into a stop.
 BASE_LIMITS = (-270, 270)
 SHOULDER_LIMITS = (-150, 60)

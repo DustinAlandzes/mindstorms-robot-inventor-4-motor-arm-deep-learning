@@ -1,7 +1,0 @@
-# Python 3.12, macOS (Apple silicon). Install into .venv:
-#   uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requirements.txt
-lerobot[smolvla]==0.6.1
-pybricksdev==2.3.2
-textual==8.2.8
--e ./lerobot_teleoperator_lego
--e ./lerobot_robot_4_motor_lego_arm

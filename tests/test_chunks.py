@@ -1,11 +1,8 @@
-import sys
 import time
-from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from async_chunks import AsyncChunker  # noqa: E402
+from lego_arm.chunks import AsyncChunker
 
 
 def test_actions_stay_on_time_and_never_stall():
