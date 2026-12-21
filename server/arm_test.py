@@ -2,8 +2,8 @@ import math
 
 import pytest
 
-from lego_arm.arm import LIMITS, STAND_X, STAND_Y, Arm, clamp, parse_stand, stand_of
-from lego_arm.bluetooth import DEFAULT_POSE
+from server.arm import LIMITS, STAND_X, STAND_Y, Arm, clamp, parse_stand, stand_of
+from server.bluetooth import DEFAULT_POSE
 
 
 class FakeHub:

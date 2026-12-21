@@ -1,9 +1,8 @@
 """Bluetooth connection to the hub and the packet format.
 
-The hub runs `hub/receiver.py` (Pybricks). Packets:
+The hub runs `client/receiver.py` (Pybricks). Packets:
 - PC -> hub: 16 bytes, four big-endian float32 joint targets (base, shoulder, wrist, gripper).
-- hub -> PC: after the line `stream_start`, 17-byte packets: `O` + measured angles
-  (`hub/teleop.py` also sends `A` + its targets).
+- hub -> PC: after the line `stream_start`, 17-byte packets: `O` + the measured angles.
 """
 from __future__ import annotations
 
@@ -15,13 +14,13 @@ import time
 from pathlib import Path
 
 KEYS = ("base_pan.pos", "shoulder_tilt.pos", "wrist_roll.pos", "gripper.pos")
-# hub/receiver.py's startup pose: shoulder raised first, then base and wrist to 0, claw at -50.
+# client/receiver.py's startup pose: shoulder raised first, then base and wrist to 0, claw at -50.
 DEFAULT_POSE = {"base_pan.pos": 0.0, "shoulder_tilt.pos": -95.0, "wrist_roll.pos": 0.0, "gripper.pos": -50.0}
-RECEIVER = Path(__file__).resolve().parents[1] / "hub" / "receiver.py"
+RECEIVER = Path(__file__).resolve().parents[1] / "client" / "receiver.py"
 
 FORMAT = "!ffff"
 SIZE = struct.calcsize(FORMAT)  # 16
-TYPES = (ord("A"), ord("O"))
+TYPE = ord("O")
 MAX_PLAUSIBLE = 1.0e5  # joint values are at most a few thousand degrees
 
 
@@ -39,8 +38,8 @@ class PacketParser:
 
     def __init__(self) -> None:
         self.started = False
-        self.latest: dict[str, dict[str, float]] = {}  # "A"/"O" -> joints
-        self.counts = {"A": 0, "O": 0, "resync": 0}
+        self.latest: dict[str, float] | None = None  # measured joints
+        self.counts = {"packets": 0, "resync": 0}
         self._buf = bytearray()
 
     def feed(self, data: bytes) -> None:
@@ -53,28 +52,27 @@ class PacketParser:
             self.started = True
             del self._buf[:max(ends)]
         while self._buf:
-            if self._buf[0] not in TYPES:
+            if self._buf[0] != TYPE:
                 del self._buf[0]
                 continue
             if len(self._buf) < SIZE + 1:
                 return
             payload = bytes(self._buf[1:SIZE + 1])
             if not self._plausible(payload):
-                # A payload byte equal to b"A"/b"O" was read as a type byte: skip one and rescan.
+                # A payload byte equal to b"O" was read as a type byte: skip one and rescan.
                 self.counts["resync"] += 1
                 del self._buf[0]
                 continue
-            kind = chr(self._buf[0])
             del self._buf[:SIZE + 1]
-            self.latest[kind] = unpack(payload)
-            self.counts[kind] += 1
+            self.latest = unpack(payload)
+            self.counts["packets"] += 1
 
     def _plausible(self, payload: bytes) -> bool:
         values = struct.unpack(FORMAT, payload)
         if not all(math.isfinite(v) and abs(v) <= MAX_PLAUSIBLE for v in values):
             return False
         # If the next byte is already here it must start another packet.
-        return len(self._buf) <= SIZE + 1 or self._buf[SIZE + 1] in TYPES
+        return len(self._buf) <= SIZE + 1 or self._buf[SIZE + 1] == TYPE
 
 
 class Hub:
@@ -108,7 +106,7 @@ class Hub:
 
     def joints(self) -> dict[str, float]:
         with self._lock:
-            return dict(self._parser.latest.get("O", dict.fromkeys(KEYS, 0.0)))
+            return dict(self._parser.latest or dict.fromkeys(KEYS, 0.0))
 
     def send(self, targets: dict[str, float]) -> None:
         payload = pack(targets)
@@ -156,5 +154,5 @@ class Hub:
     def _on_stdout(self, data: bytes) -> None:
         with self._lock:
             self._parser.feed(data)
-            if "O" in self._parser.latest:
+            if self._parser.latest:
                 self._first_packet.set()

@@ -5,7 +5,7 @@ import pytest
 
 textual = pytest.importorskip("textual")
 
-from lego_arm.tui import RobotApp
+from server.tui import RobotApp
 
 
 def test_demo_moves_block_to_left():

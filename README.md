@@ -7,8 +7,10 @@ looks through the laptop webcam, and the arm does it.
 Model: [f0000/lego_pick_place_smolvla](https://huggingface.co/f0000/lego_pick_place_smolvla) ·
 Dataset: [f0000/lego_pick_place_instruct_v2](https://huggingface.co/datasets/f0000/lego_pick_place_instruct_v2)
 
-- `hub/` runs on the LEGO hub. `receiver.py` moves the motors to the targets it receives over Bluetooth.
-- `lego_arm/` runs on your computer: Bluetooth link, camera, scripted pick and place, policy, chat app.
+- `client/` runs on the LEGO hub. `receiver.py` moves the motors to the targets it receives over Bluetooth.
+- `server/` runs on your computer: Bluetooth link, camera, scripted pick and place, policy, chat app.
+
+(As in LeRobot's remote inference, the robot is a thin client and the policy runs on a server.)
 
 ## Setup
 
@@ -20,13 +22,13 @@ Dataset: [f0000/lego_pick_place_instruct_v2](https://huggingface.co/datasets/f00
 2. **Hub firmware** (once): open <https://code.pybricks.com> in Chrome, put the hub in update mode
    (turn it off, hold the Bluetooth button, plug in USB until the light flashes colors), and choose
    "Install Pybricks firmware" in settings. You never upload the programs yourself: `lego-arm`
-   sends `hub/receiver.py` each time it connects.
+   sends `client/receiver.py` each time it connects.
 3. **Model:**
    ```zsh
    hf download f0000/lego_pick_place_smolvla --include "checkpoints/v2_006000/*" --local-dir outputs/smolvla_hf
    ```
 
-Ports: A shoulder, B turntable, C color sensor, D wrist, F claw.
+Ports: A shoulder, B turntable, D wrist, F claw.
 
 ## Run
 
@@ -36,13 +38,12 @@ Hub on, room lit, block on a stand, webcam looking down at the robot.
 lego-arm chat               # chat app ("left", "middle", "right", "where is it?", "do a lap", "stop")
 lego-arm chat --demo        # same, with a simulated arm
 lego-arm move middle        # one move from the command line
-lego-arm hub teleop         # drive the arm by tilting the hub
 ```
 
 ## Train your own
 
 1. **Calibrate** if the camera or robot moved: the stand angles and image positions are at the top of
-   `lego_arm/arm.py`. Check them with `lego-arm pick-place --cycle front left right`.
+   `server/arm.py`. Check them with `lego-arm pick-place --cycle front left right`.
 2. **Record** with the scripted controller (about 10 s per episode; failed episodes are discarded):
    ```zsh
    lego-arm record --start front --episodes 60 --root outputs/my_data --repo-id you/my_data
@@ -67,7 +68,7 @@ lego-arm hub teleop         # drive the arm by tilting the hub
 ## Limitations
 
 - Calibrated for one camera and robot position.
-- The model doesn't find the block or place it precisely by itself; `lego_arm/policy.py` moves the arm
+- The model doesn't find the block or place it precisely by itself; `server/policy.py` moves the arm
   above the block first and centers it with the camera before release. It sometimes picks the wrong stand.
 - About 2 s per prediction on an M1, so the arm pauses briefly between moves.
 - The first Bluetooth connection on macOS often drops; `lego-arm` retries once.

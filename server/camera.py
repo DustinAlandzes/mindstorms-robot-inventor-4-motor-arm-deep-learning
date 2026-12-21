@@ -36,16 +36,12 @@ class Camera:
     """Reads the webcam continuously so `frame` is always current.
 
     `video`: also write every frame to this .mp4.
-    `snap_dir`: where `snap(name)` saves debugging frames.
     """
 
-    def __init__(self, index: int = 0, video: str | Path | None = None, snap_dir: str | Path | None = None):
+    def __init__(self, index: int = 0, video: str | Path | None = None):
         self.cap = cv2.VideoCapture(index)
         self.frame: np.ndarray | None = None
         self.video = Path(video) if video else None
-        self.snap_dir = Path(snap_dir) if snap_dir else None
-        if self.snap_dir:
-            self.snap_dir.mkdir(parents=True, exist_ok=True)
         self.writer = None
         if self.video:
             self.video.parent.mkdir(parents=True, exist_ok=True)
@@ -66,10 +62,6 @@ class Camera:
         """A copy of the newest frame, after letting motion blur settle."""
         time.sleep(settle_s)
         return None if self.frame is None else self.frame.copy()
-
-    def snap(self, name: str) -> None:
-        if self.snap_dir and self.frame is not None:
-            cv2.imwrite(str(self.snap_dir / f"{name}.jpg"), self.frame)
 
     def close(self) -> None:
         self.running = False

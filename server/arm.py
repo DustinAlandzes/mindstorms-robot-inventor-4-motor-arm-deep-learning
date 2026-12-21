@@ -24,7 +24,7 @@ ALIASES = {"middle": "front", "center": "front", "centre": "front"}
 PX_PER_DEG = 3.0  # image x moves ~3 px per degree of base near the stands
 
 # -- motion constants (degrees) -------------------------------------------------
-LIMITS = {  # same as hub/receiver.py
+LIMITS = {  # same as client/receiver.py
     "base_pan.pos": (-270.0, 270.0),
     "shoulder_tilt.pos": (-150.0, 60.0),
     "wrist_roll.pos": (-180.0, 180.0),
@@ -126,10 +126,6 @@ class Arm:
     def holding(self) -> bool:
         return self.pose()["gripper.pos"] <= HOLDING_MAX
 
-    def snap(self, name: str) -> None:
-        if self.camera:
-            self.camera.snap(name)
-
     def where(self) -> str | None:
         """The stand the camera sees the block on."""
         return stand_of(find_block(self.camera.latest(0.2))) if self.camera else None
@@ -146,13 +142,11 @@ class Arm:
             self.move(base=self._pick_base(stand))
             self.move(shoulder=APPROACH_SHOULDER)
             self.ease("shoulder", GRASP_SHOULDER)
-            self.snap(f"{stand}_pregrasp_{attempt}")
             pose = self.move(gripper=CLOSE, timeout_s=2.0)
             held = pose["gripper.pos"] <= HOLDING_MAX
             self.log(f"  pick {stand} attempt {attempt}: gripper {pose['gripper.pos']:.0f} -> {'holding' if held else 'MISSED'}")
             if held:
                 self.move(shoulder=CARRY_SHOULDER)
-                self.snap(f"{stand}_lifted_{attempt}")
                 if self.holding():
                     return attempt
                 self.log("  dropped while lifting")
@@ -169,7 +163,6 @@ class Arm:
             return False
         self.move(shoulder=APPROACH_SHOULDER)
         self.release_over(stand)
-        self.snap(f"{stand}_placed")
         return True
 
     def release_over(self, stand: str) -> None:

@@ -14,15 +14,15 @@ dependencies = [
 ]
 
 [project.scripts]
-lego-arm = "lego_arm.cli:main"
+lego-arm = "server.cli:main"
 
 [tool.setuptools]
-packages = ["lego_arm"]
+packages = ["server"]
 
 [tool.pytest.ini_options]
-testpaths = ["lego_arm"]
+testpaths = ["server"]
 python_files = ["*_test.py"]
 
 [tool.ruff]
 line-length = 120
-extend-exclude = ["outputs", "hub"]
+extend-exclude = ["outputs", "client"]

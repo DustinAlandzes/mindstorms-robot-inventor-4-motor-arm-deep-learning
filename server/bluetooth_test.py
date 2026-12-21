@@ -1,4 +1,4 @@
-from lego_arm.bluetooth import KEYS, PacketParser, pack, unpack
+from server.bluetooth import KEYS, PacketParser, pack, unpack
 
 
 def packet(kind: str, *values: float) -> bytes:
@@ -13,18 +13,20 @@ def test_pack_roundtrip():
 def test_ignores_text_before_stream_start():
     parser = PacketParser()
     parser.feed(b"boot {'reset_reason': 0}\nready\n" + packet("O", 9, 9, 9, 9))
-    assert not parser.started and parser.latest == {}
+    assert not parser.started and parser.latest is None
     parser.feed(b"stream_start\n" + packet("O", 1, 2, 3, 4))
-    assert parser.latest["O"] == dict(zip(KEYS, (1, 2, 3, 4), strict=True))
+    assert parser.latest == dict(zip(KEYS, (1, 2, 3, 4), strict=True))
 
 
-def test_packets_split_across_reads_and_types_kept_apart():
+def test_packet_split_across_reads():
     parser = PacketParser()
-    first, second = packet("O", 1, 2, 3, 4), packet("A", 5, 6, 7, 8)
+    first, second = packet("O", 1, 2, 3, 4), packet("O", 5, 6, 7, 8)
     parser.feed(b"stream_start\n" + first[:6])
-    assert parser.started and parser.latest == {}
-    parser.feed(first[6:] + second)
-    assert parser.latest["O"]["base_pan.pos"] == 1 and parser.latest["A"]["base_pan.pos"] == 5
+    assert parser.started and parser.latest is None
+    parser.feed(first[6:])
+    assert parser.latest["base_pan.pos"] == 1
+    parser.feed(second)
+    assert parser.latest["base_pan.pos"] == 5
 
 
 def test_resyncs_after_dropped_byte():
@@ -34,11 +36,11 @@ def test_resyncs_after_dropped_byte():
     good = b"".join(packet("O", float(i), 2, 3, 4) for i in range(100, 104))
     parser.feed(b"stream_start\n" + damaged + good)
     assert parser.counts["resync"] >= 1
-    assert parser.counts["O"] == 4 and parser.latest["O"]["base_pan.pos"] == 103
+    assert parser.counts["packets"] == 4 and parser.latest["base_pan.pos"] == 103
 
 
 def test_skips_type_byte_followed_by_garbage():
     parser = PacketParser()
     valid = packet("O", 7, 8, 9, 10)
-    parser.feed(b"stream_start\n" + b"A" + b"\xff" * 16 + valid + valid)
-    assert parser.counts["O"] == 2 and "A" not in parser.latest
+    parser.feed(b"stream_start\n" + b"O" + b"\xff" * 16 + valid + valid)
+    assert parser.counts["packets"] == 2 and parser.latest["base_pan.pos"] == 7

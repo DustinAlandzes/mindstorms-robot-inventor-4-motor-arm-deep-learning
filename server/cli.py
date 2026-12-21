@@ -5,18 +5,12 @@
     lego-arm pick-place front left             one scripted move (no policy)
     lego-arm record --start front --episodes 60 --root outputs/ds --repo-id you/ds
     lego-arm daemon                            manual step-by-step control
-    lego-arm hub teleop|diagnostics|jog_test   run a program from hub/ on the LEGO hub
 """
 from __future__ import annotations
 
 import argparse
-import subprocess
 import sys
 import time
-from pathlib import Path
-
-HUB_DIR = Path(__file__).resolve().parents[1] / "hub"
-
 
 def _session(args):
     from .policy import Session
@@ -77,7 +71,7 @@ def pick_place(args) -> None:
         moves = [tuple(args.stands)]
     else:
         sys.exit("give SRC DST or --cycle")
-    camera, hub = Camera(video=args.video, snap_dir=args.snap_dir), Hub()
+    camera, hub = Camera(video=args.video), Hub()
     try:
         hub.connect()
         arm = Arm(hub, camera)
@@ -96,27 +90,13 @@ def pick_place(args) -> None:
 def record(args) -> None:
     from .record import run
 
-    run(args.start, args.episodes, args.root, args.repo_id, batch=args.batch, seed=args.seed,
-        random_start=args.random_start, snap_dir=args.snap_dir)
+    run(args.start, args.episodes, args.root, args.repo_id, batch=args.batch, seed=args.seed)
 
 
 def daemon(args) -> None:
     from .daemon import run
 
     run()
-
-
-def hub(args) -> None:
-    """Upload and run a hub program, retrying once (the first macOS BLE connection often drops)."""
-    program = HUB_DIR / f"{args.program}.py"
-    cmd = [sys.executable, "-m", "pybricksdev", "run", "ble", "--name", args.name, str(program)]
-    if args.program == "teleop":
-        cmd.insert(5, "--stay-connected")
-    for attempt in (1, 2):
-        code = subprocess.call(cmd)
-        if code in (0, 130) or attempt == 2:
-            sys.exit(code)
-        print("first connection failed, retrying once…")
 
 
 def main() -> None:
@@ -144,7 +124,6 @@ def main() -> None:
     p.add_argument("stands", nargs="*", help="source and destination stand")
     p.add_argument("--cycle", nargs="+", choices=sorted(STANDS), help="visit stands in order, starting where the block is")
     p.add_argument("--rounds", type=int, default=1)
-    p.add_argument("--snap-dir", help="save camera frames at grasp, lift and place")
     p.add_argument("--video", help="record the camera to this .mp4")
     p.set_defaults(func=pick_place)
 
@@ -155,17 +134,10 @@ def main() -> None:
     p.add_argument("--repo-id", required=True, help="dataset name, e.g. you/lego_pick_place")
     p.add_argument("--batch", type=int, default=20, help="finalize the dataset every N episodes")
     p.add_argument("--seed", type=int, default=0)
-    p.add_argument("--random-start", action="store_true", help="rotate to a random base angle before each episode")
-    p.add_argument("--snap-dir", help="save camera frames at each pick/place step")
     p.set_defaults(func=record)
 
     p = sub.add_parser("daemon", help="manual control through /tmp/arm_cmd")
     p.set_defaults(func=daemon)
-
-    p = sub.add_parser("hub", help="run a program from hub/ on the LEGO hub")
-    p.add_argument("program", choices=sorted(f.stem for f in HUB_DIR.glob("*.py") if f.stem != "receiver"))
-    p.add_argument("--name", default="Pybricks Hub", help="hub Bluetooth name")
-    p.set_defaults(func=hub)
 
     args = parser.parse_args()
     args.func(args)

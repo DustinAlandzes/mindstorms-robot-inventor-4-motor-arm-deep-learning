@@ -6,27 +6,26 @@ A LEGO Mindstorms Robot Inventor 4-motor arm (Pybricks firmware) that moves a bl
 stands. A scripted, camera-guided controller records LeRobot datasets; a fine-tuned SmolVLA policy
 follows instructions like "Put the block on the left stand."; a terminal chat app drives it.
 
-- `hub/` runs on the LEGO hub (Pybricks MicroPython; see `hub/README.md`). `receiver.py` is the
+- `client/` runs on the LEGO hub (Pybricks MicroPython; see `client/README.md`). `receiver.py` is the
   one the computer uses: it reads 16-byte joint-target packets (4 big-endian float32) and streams
-  `O` packets with the measured angles after `stream_start`. `lego_arm` uploads and starts it on
-  every connect. `teleop.py` (handheld control), `diagnostics.py` and `jog_test.py` run with
-  `lego-arm hub <name>`.
-- `lego_arm/` runs on the computer (installed with `uv pip install -e .`, command `lego-arm`):
-  - `bluetooth.py`: `Hub` (BLE connection, starts `hub/receiver.py`, retries the first connect
+  `O` packets with the measured angles after `stream_start`. `server` uploads and starts it on
+  every connect.
+- `server/` runs on the computer (installed with `uv pip install -e .`, command `lego-arm`):
+  - `bluetooth.py`: `Hub` (BLE connection, starts `client/receiver.py`, retries the first connect
     once, stops the program on close), `PacketParser`, `KEYS`, `DEFAULT_POSE`.
   - `camera.py`: `Camera` (threaded webcam, optional .mp4), `find_block`.
   - `arm.py`: calibration (`STANDS`, `STAND_X/Y`, `LABEL`, `parse_stand`, `stand_of`), `LIMITS`,
     motion constants, `Arm` (move/ease, scripted pick/place/transfer, camera alignment).
   - `policy.py`: `load_policy`, `Session` (hub + camera + policy; `move_to(stand)`), `SAFE` limits.
   - `record.py`: LeRobot recording. `tui.py`: chat app + demo session. `daemon.py`: manual control.
-    `chunks.py`: overlapped inference (see below). `cli.py`: `lego-arm` subcommands.
+    `cli.py`: `lego-arm` subcommands.
 - `README.md`: setup, running, recording and training. `outputs/` (gitignored): datasets,
   checkpoints, videos.
 
 ## Environment
 
 - macOS, Python 3.12 in `.venv`: `uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e .`.
-- Tests (no hardware; `lego_arm/*_test.py` next to each module): `uv run --no-project --python .venv/bin/python --with pytest python -m pytest -q`.
+- Tests (no hardware; `server/*_test.py` next to each module): `uv run --no-project --python .venv/bin/python --with pytest python -m pytest -q`.
 - Lint: `uvx ruff check --select F,E9,B,UP,SIM --target-version py312 .`
 - `py_compile` and tests don't exercise hardware. Check robot changes with one real move.
 
@@ -37,7 +36,6 @@ lego-arm chat                        # chat app (--demo: no hardware, --record F
 lego-arm move middle                 # one move with the policy
 lego-arm pick-place front left       # scripted move (--cycle front left right --rounds N)
 lego-arm daemon &                    # then: echo "move base=90 shoulder=-50" > /tmp/arm_cmd
-lego-arm hub teleop                  # handheld teleop (the hub is the controller)
 ```
 
 Before a run: hub on, room lit (the policy and the block detector need normal lighting), block on a stand.
@@ -50,7 +48,7 @@ Before a run: hub on, room lit (the policy and the block detector need normal li
   Bluetooth button once).
 - Hub programs exit when the PC that started them disconnects, and the transport stops the program
   before disconnecting, so the hub stays reachable. Startup waits can be aborted with the
-  Bluetooth button; don't add an auto-continue timeout (it would skip IMU calibration in `hub/teleop.py`).
+  Bluetooth button.
 - Firmware: custom Pybricks v4.0.1 build with a 30-minute idle timeout (stock is 3). Stock and custom
   zips and `flash_when_dfu.sh` are in `~/pybricks-build`; DFU needs a USB cable/port that carries data.
 - Joints (degrees): shoulder A, `Direction.COUNTERCLOCKWISE`, -150 fully raised, block height on a
@@ -84,5 +82,6 @@ Before a run: hub on, room lit (the policy and the block detector need normal li
 - The policy needs two helpers, both built into `policy.Session`: start above the stand the camera
   sees the block on (it learned that episodes start there), and center the block with the camera
   before release (it stops ~6 deg short).
-- Inference: ~1.9-2.1 s per 50-action chunk on an M1 (MPS). Fewer flow steps and fp16 don't help.
-  Overlapping inference needs < 1.25 s, so `AsyncChunker` stays off locally.
+- Inference: ~1.9-2.1 s per 50-action chunk on an M1 (MPS), so the arm pauses between chunks.
+  Fewer flow steps and fp16 don't help. Overlapping inference with execution would need < 1.25 s
+  per chunk (tried and removed).

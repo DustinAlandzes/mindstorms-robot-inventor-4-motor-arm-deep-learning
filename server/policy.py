@@ -18,7 +18,6 @@ import numpy as np
 
 from .arm import HOLDING_MAX, LABEL, STANDS, Arm
 from .camera import Camera
-from .chunks import AsyncChunker
 from .bluetooth import KEYS, Hub
 
 DEFAULT_POLICY = "outputs/smolvla_hf/checkpoints/v2_006000"
@@ -73,18 +72,15 @@ class ArmState:
 
 class Session:
     def __init__(self, policy_path: str = DEFAULT_POLICY, video: str | None = None,
-                 on_state: Callable[[ArmState], None] | None = None, on_log: Callable[[str], None] | None = None,
-                 async_inference: bool | None = None):
+                 on_state: Callable[[ArmState], None] | None = None, on_log: Callable[[str], None] | None = None):
         self.policy_path = policy_path
         self.video = video  # also record the webcam to this .mp4
         self.on_state = on_state or (lambda s: None)
         self.on_log = on_log or (lambda m: None)
-        self.async_inference = async_inference  # None: on only if inference is fast enough
         self.state = ArmState()
         self.lock = threading.Lock()  # one robot command at a time
         self.stop_requested = False
         self.hub = self.camera = self.arm = None
-        self.inference_s: float | None = None
 
     def log(self, message: str) -> None:
         self.on_log(message)
@@ -112,8 +108,7 @@ class Session:
         self.arm.raise_clear()
         self.read_joints()
         self.publish(phase="idle", block=self.where())
-        self.inference_s = self._time_inference()
-        self.log(f"ready ({self.policy.config.type} on {self.policy.config.device}, {self.inference_s:.1f}s per action chunk)")
+        self.log(f"ready ({self.policy.config.type} on {self.policy.config.device})")
 
     def close(self) -> None:
         if self.hub:
@@ -173,46 +168,22 @@ class Session:
             "task": task,
         }
 
-    def _predict_chunk(self, obs: dict) -> np.ndarray:
-        import torch
-
-        with torch.no_grad():
-            chunk = self.policy.predict_action_chunk(self.pre(obs))
-        return self.post(chunk[0]).cpu().numpy()
-
     def _next_action(self, obs: dict) -> np.ndarray:
         import torch
 
         with torch.no_grad():
             return self.post(self.policy.select_action(self.pre(obs))).squeeze().cpu().numpy()
 
-    def _time_inference(self) -> float:
-        obs = self._observation(self.arm.pose(), instruction("front"))
-        times = []
-        for _ in range(2):  # the first call includes warm-up
-            t = time.monotonic()
-            self._predict_chunk(obs)
-            times.append(time.monotonic() - t)
-        self.policy.reset()
-        return times[-1]
-
     def _run_policy(self, goal: str, seconds: float) -> bool:
         """Policy control loop at FPS. Returns True once the block has been placed."""
         task = instruction(goal)
         self.policy.reset()
-        use_async = self.async_inference
-        if use_async is None:  # overlapping only helps if a prediction takes < half a chunk
-            use_async = self.inference_s < 0.5 * self.policy.config.n_action_steps / FPS
-        chunker = AsyncChunker(self._predict_chunk, fps=FPS) if use_async else None
         t0 = next_t = time.monotonic()
         held_since = None
         try:
             while time.monotonic() - t0 < seconds and not self.stop_requested:
                 joints = self.read_joints()
-                if chunker:
-                    action = chunker.step(lambda j=joints: self._observation(j, task))
-                else:
-                    action = self._next_action(self._observation(joints, task))
+                action = self._next_action(self._observation(joints, task))
                 target = {k: float(np.clip(v, *SAFE[k])) for k, v in zip(KEYS, action, strict=True)}
                 # Holding = claw stalled on the block (+4..+13) for 0.5 s.
                 stalled = 4.0 <= joints["gripper.pos"] <= HOLDING_MAX
@@ -236,5 +207,3 @@ class Session:
             return False
         finally:
             self.read_joints()
-            if chunker:
-                chunker.close()

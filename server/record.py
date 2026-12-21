@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .arm import SAFE_SHOULDER, STANDS, Arm, stand_of
+from .arm import STANDS, Arm, stand_of
 from .camera import Camera, find_block
 from .bluetooth import KEYS, Hub
 from .policy import FPS, IMG_H, IMG_W, dataset_image, instruction
@@ -66,11 +66,10 @@ class FrameSampler:
         return self.frames
 
 
-def run(start: str, episodes: int, root: str, repo_id: str, batch: int = 20, seed: int = 0,
-        random_start: bool = False, snap_dir: str | None = None) -> None:
+def run(start: str, episodes: int, root: str, repo_id: str, batch: int = 20, seed: int = 0) -> None:
     """Record `episodes` transfers starting with the block on `start`."""
     rng = random.Random(seed)
-    camera, hub = Camera(snap_dir=snap_dir), Hub()
+    camera, hub = Camera(), Hub()
     stand, saved = start, 0
     try:
         hub.connect()
@@ -79,7 +78,7 @@ def run(start: str, episodes: int, root: str, repo_id: str, batch: int = 20, see
         sampler = FrameSampler(arm, camera, FPS)
         while saved < episodes and not os.path.exists(STOP_FILE):
             want = min(batch, episodes - saved)
-            n, stand = _record_batch(arm, camera, sampler, rng, stand, want, Path(root), repo_id, random_start)
+            n, stand = _record_batch(arm, camera, sampler, rng, stand, want, Path(root), repo_id)
             saved += n
             if n < want:
                 break  # failures or the stop file
@@ -90,7 +89,7 @@ def run(start: str, episodes: int, root: str, repo_id: str, batch: int = 20, see
         print(f"recorded {saved} episodes; the block is now on the {stand} stand")
 
 
-def _record_batch(arm, camera, sampler, rng, stand, count, root, repo_id, random_start):
+def _record_batch(arm, camera, sampler, rng, stand, count, root, repo_id):
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
     if root.exists():
@@ -102,9 +101,6 @@ def _record_batch(arm, camera, sampler, rng, stand, count, root, repo_id, random
     try:
         while saved < count and failed < 3 and not os.path.exists(STOP_FILE):
             src, dst = stand, rng.choice([s for s in STANDS if s != stand])
-            if random_start:
-                arm.move(shoulder=SAFE_SHOULDER)
-                arm.move(base=rng.uniform(-130.0, 100.0), timeout_s=4.0)
             sampler.start()
             attempt = arm.transfer(src, dst)
             frames = sampler.stop()
