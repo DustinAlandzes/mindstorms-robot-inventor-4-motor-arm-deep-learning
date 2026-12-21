@@ -12,6 +12,8 @@ Dataset: [f0000/lego_pick_place_instruct_v2](https://huggingface.co/datasets/f00
 
 As in LeRobot's remote inference, the robot is a thin client and the policy runs on a server.
 
+This has only been tested on MacOS Golden Gate 27.3 on a Macbook Air M1.
+
 ## Setup
 
 1. **Install** (macOS, Python 3.12, [uv](https://docs.astral.sh/uv/)):
