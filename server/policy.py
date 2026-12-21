@@ -14,7 +14,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, redirect_stderr, redirect_stdout
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -55,12 +55,14 @@ def quiet() -> Iterator[None]:
     sys.stdout.flush()
     sys.stderr.flush()
     saved = os.dup(1), os.dup(2)
-    with tempfile.TemporaryFile() as captured:
+    with tempfile.TemporaryFile() as captured, open(os.dup(captured.fileno()), "w") as text:
         os.dup2(captured.fileno(), 1)
         os.dup2(captured.fileno(), 2)
         try:
-            yield
+            with redirect_stdout(text), redirect_stderr(text):
+                yield
         except BaseException:
+            text.flush()
             _restore(saved)
             captured.seek(0)
             sys.stderr.write(captured.read().decode(errors="replace"))
@@ -70,8 +72,6 @@ def quiet() -> Iterator[None]:
 
 
 def _restore(saved: tuple[int, int]) -> None:
-    sys.stdout.flush()
-    sys.stderr.flush()
     os.dup2(saved[0], 1)
     os.dup2(saved[1], 2)
     os.close(saved[0])
