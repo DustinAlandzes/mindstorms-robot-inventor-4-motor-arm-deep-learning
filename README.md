@@ -36,7 +36,6 @@ Hub on, room lit, block on a stand, webcam looking down at the robot.
 
 ```zsh
 lego-arm chat               # chat app: what you type goes to the model ("Put the block on the left stand.")
-lego-arm chat --demo        # same, with a simulated arm
 lego-arm move middle        # one move from the command line
 ```
 
@@ -69,9 +68,9 @@ lego-arm move middle        # one move from the command line
 
 - Calibrated for one camera and robot position.
 - The model doesn't find the block or place it precisely by itself; `server/policy.py` moves the arm
-  above the block first and centers it with the camera before release. It sometimes picks the wrong stand.
-- About 2 s per prediction on an M1, so the arm pauses briefly between moves.
-- The first Bluetooth connection on macOS often drops; `lego-arm` retries once.
+  above the block first and centers it with the camera before release.
+- About 2 s per prediction on an M1.
+- The first Bluetooth connection on macOS often drops
 
 ## Development
 

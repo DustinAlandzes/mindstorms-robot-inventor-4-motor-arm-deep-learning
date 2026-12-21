@@ -72,10 +72,11 @@ class ArmState:
 
 
 class Session:
-    def __init__(self, policy_path: str = DEFAULT_POLICY, video: str | None = None,
+    def __init__(self, policy_path: str = DEFAULT_POLICY, video: str | None = None, show_camera: bool = False,
                  on_state: Callable[[ArmState], None] | None = None, on_log: Callable[[str], None] | None = None):
         self.policy_path = policy_path
         self.video = video  # also record the webcam to this .mp4
+        self.show_camera = show_camera  # also show the webcam in a window
         self.on_state = on_state or (lambda s: None)
         self.on_log = on_log or (lambda m: None)
         self.state = ArmState()
@@ -103,7 +104,7 @@ class Session:
         self.log("loading the policy (first load takes a few seconds)")
         self.policy, self.pre, self.post = load_policy(self.policy_path)
         self.log("connecting to the hub over Bluetooth")
-        self.arm = self._resources.enter_context(connect_arm(self.video, log=self.log))
+        self.arm = self._resources.enter_context(connect_arm(self.video, log=self.log, show_camera=self.show_camera))
         self.arm.raise_clear()
         self.read_joints()
         self.publish(phase="idle", block=self.where())

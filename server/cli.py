@@ -1,6 +1,6 @@
 """`lego-arm` command line. Run `lego-arm <command> --help` for details.
 
-    lego-arm chat [--demo] [--record FILE.mp4] chat app (an ASCII arm follows the real one)
+    lego-arm chat [--demo] [--show-camera]     chat app (an ASCII arm follows the real one)
     lego-arm move middle                       one move with the trained policy
     lego-arm pick-place front left             one scripted move (no policy)
     lego-arm record --start front --episodes 60 --root outputs/ds --repo-id you/ds
@@ -16,7 +16,8 @@ import time
 def _session(args):
     from .policy import Session
 
-    session = Session(args.policy, video=args.record, on_log=lambda m: print(f"  {m}", flush=True))
+    session = Session(args.policy, video=args.record, show_camera=args.show_camera,
+                      on_log=lambda m: print(f"  {m}", flush=True))
     try:
         session.connect()
     except Exception as error:  # noqa: BLE001
@@ -30,6 +31,8 @@ def chat(args) -> None:
     from .tui import RobotApp
 
     if args.demo:
+        if args.show_camera:
+            print("--show-camera needs the real arm; ignoring it in demo mode")
         RobotApp(True).run()
         return
     # Load the model and connect before Textual takes over the terminal; doing it inside
@@ -102,6 +105,7 @@ def main() -> None:
     def with_policy(p):
         p.add_argument("--policy", default=DEFAULT_POLICY, help="policy checkpoint directory")
         p.add_argument("--record", help="also save the webcam video of the run to this .mp4")
+        p.add_argument("--show-camera", action="store_true", help="also show the webcam live in a window")
         return p
 
     p = with_policy(sub.add_parser("chat", help="chat app"))

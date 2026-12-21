@@ -219,9 +219,11 @@ class Arm:
 
 
 @contextmanager
-def connect_arm(video: str | None = None, log: Callable[[str], None] = print) -> Iterator[Arm]:
-    """Connect to the hub and open the webcam (optionally recording to `video`); close both after."""
-    camera, hub = Camera(video=video), Hub()
+def connect_arm(video: str | None = None, log: Callable[[str], None] = print,
+                show_camera: bool = False) -> Iterator[Arm]:
+    """Connect to the hub and open the webcam (optionally recording to `video` and showing it
+    in a window); close both after."""
+    camera, hub = Camera(video=video, show=show_camera), Hub()
     try:
         hub.connect()
         yield Arm(hub, camera, log=log)
