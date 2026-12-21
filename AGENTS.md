@@ -26,7 +26,7 @@ follows instructions like "Put the block on the left stand."; a terminal chat ap
 ## Environment
 
 - macOS, Python 3.12 in `.venv`: `uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e .`.
-- Tests (no hardware): `uv run --no-project --python .venv/bin/python --with pytest python -m pytest -q`.
+- Tests (no hardware; `lego_arm/*_test.py` next to each module): `uv run --no-project --python .venv/bin/python --with pytest python -m pytest -q`.
 - Lint: `uvx ruff check --select F,E9,B,UP,SIM --target-version py312 .`
 - `py_compile` and tests don't exercise hardware. Check robot changes with one real move.
 

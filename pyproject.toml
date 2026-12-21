@@ -20,7 +20,8 @@ lego-arm = "lego_arm.cli:main"
 packages = ["lego_arm"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["lego_arm"]
+python_files = ["*_test.py"]
 
 [tool.ruff]
 line-length = 120
