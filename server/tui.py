@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import math
 import random
-import re
 import threading
 import time
 
@@ -138,16 +137,11 @@ class DemoSession:
         self.on_state(self.state)
         self.on_log("ready")
 
-    def where(self):
-        return self.state.block
-
-    def home(self) -> None:
-        self.state.phase = "homing"
-        self._animate(1.0, shoulder=-95, base=0)
-        self.state.phase = "idle"
-        self.on_state(self.state)
-
-    def move_to(self, goal: str, seconds: float = 30.0) -> dict:
+    def move_to(self, goal: str | None = None, seconds: float = 30.0, task: str | None = None) -> dict:
+        goal = goal or parse_stand(task or "")  # no model here: pick the stand out of the text
+        if goal is None:
+            self.on_log("the demo arm has no model; name a stand: left, middle or right")
+            return {"ok": False}
         with self.lock:
             self.stop_requested = False
             src = self.state.block
@@ -182,8 +176,9 @@ class DemoSession:
 
 # ---------------------------------------------------------------- app
 HELP = (
-    "I move the block between three stands: [b]left[/b], [b]middle[/b] and [b]right[/b].\n"
-    "Try: \"put it on the left\", \"middle please\", \"where is it?\", \"do a lap\", \"home\", \"stop\"."
+    "Everything you type goes to the model as its instruction. It was trained on\n"
+    "\"Put the block on the left stand.\" (left, front or right).\n"
+    "[b]Esc[/b] stops the arm, [b]Ctrl+C[/b] quits."
 )
 CHEERS = ["on it!", "okay!", "beep boop, here we go", "sure thing", "let's do it"]
 
@@ -261,58 +256,23 @@ class RobotApp(App):
         if not text:
             return
         self.chat.write(Text.from_markup(f"[bold white]you ›[/] {text}"))
-        self.handle(text.lower())
+        self.handle(text)
 
     def handle(self, text: str) -> None:
-        words = re.findall(r"[a-z]+", text)
-        if any(w in ("quit", "exit", "bye") for w in words):
-            self.say("bye! 👋")
-            self.set_timer(0.5, self.exit)
-            return
-        if any(w in ("help", "hi", "hello", "hey") for w in words) or text == "?":
-            self.say(HELP)
-            return
-        if "stop" in words:
-            self.action_stop()
-            return
+        """Send the text to the model as its instruction."""
         if not self.ready:
             self.say("still warming up, one sec…")
-            return
-        if self.busy:
-            self.say("I'm busy moving the block, say [b]stop[/b] to interrupt")
-            return
-        if "where" in words:
-            block = self.session.where()
-            self.say(f"the block is on {stand_name(block)}" if block else "I can't see the block on any stand 🤔")
-            return
-        if any(w in ("home", "reset", "rest") for w in words):
-            self.run_robot([("home", None)])
-            return
-        if "lap" in words or "tour" in words:
-            start = self.session.where() or "front"
-            order = {"front": ["left", "right", "front"], "left": ["right", "front", "left"], "right": ["front", "left", "right"]}[start]
-            self.say(f"{random.choice(CHEERS)} one lap: " + " → ".join(LABEL[s] for s in order))
-            self.run_robot([("move", s) for s in order])
-            return
-        goal = parse_stand(text)
-        if goal:
-            self.say(f"{random.choice(CHEERS)} → {stand_name(goal)}")
-            self.run_robot([("move", goal)])
-            return
-        self.say("hmm, I only know how to move the block to the [b]left[/b], [b]middle[/b] or [b]right[/b] stand")
+        elif self.busy:
+            self.say("I'm busy moving the block, press [b]Esc[/b] to stop")
+        else:
+            self.say(random.choice(CHEERS))
+            self.run_robot(text)
 
     @work(thread=True, exclusive=True, group="robot")
-    def run_robot(self, steps: list) -> None:
+    def run_robot(self, text: str) -> None:
         self.busy = True
         try:
-            for kind, arg in steps:
-                if kind == "home":
-                    self.session.home()
-                    self.log_from_thread("home")
-                else:
-                    result = self.session.move_to(arg)
-                    if not result.get("ok") or self.session.stop_requested:
-                        break
+            self.session.move_to(task=text)
         except Exception as error:  # noqa: BLE001
             self.log_from_thread(f"[red]error: {type(error).__name__}: {error}[/]")
         finally:

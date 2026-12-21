@@ -1,8 +1,8 @@
 """Run a trained policy (SmolVLA or ACT) on the arm.
 
 `Session` keeps the hub connection, the loaded policy and the camera open between
-commands. `move_to(stand)` adds the two steps the policy doesn't do reliably itself:
-it starts above the stand the camera sees the block on (every training episode
+commands. `move_to(stand)`, or `move_to(task="any instruction")`, adds the two steps the
+policy doesn't do reliably itself: it starts above the stand the camera sees the block on (every training episode
 started there), and when the policy starts to release, it centers the block with the
 camera first (the policy stops a few degrees short).
 """
@@ -124,29 +124,35 @@ class Session:
             self.read_joints()
             self.publish(phase="idle", block=self.where())
 
-    def move_to(self, goal: str, seconds: float = 30.0) -> dict:
-        """Move the block to `goal` with the policy. Returns {"ok", "seconds", "block"}."""
+    def move_to(self, goal: str | None = None, seconds: float = 30.0, task: str | None = None) -> dict:
+        """Move the block with the policy, told `task` (default: the dataset sentence for `goal`).
+        Without a `goal`, the block is released over the stand the base points at, and the move
+        counts as done if the block ends up on a different stand. Returns {"ok", "seconds", "block"}."""
+        task = task or instruction(goal)
         with self.lock:
             self.stop_requested = False
             source = self.where()
             if source is None:
                 self.log("I can't see the block on any stand")
                 return {"ok": False, "reason": "block not visible"}
-            if source == goal:
+            if goal and source == goal:
                 self.log(f"the block is already on {stand_name(goal)}")
                 return {"ok": True, "already": True}
-            self.log(f"block is on {stand_name(source)}, moving it to {stand_name(goal)}")
+            if goal:
+                self.log(f"block is on {stand_name(source)}, moving it to {stand_name(goal)}")
+            else:
+                self.log(f'block is on {stand_name(source)}, telling the model: "{task}"')
             self.publish(phase="reaching", block=source)
             self.arm.raise_clear()
             self.arm.move(base=STANDS[source], timeout_s=4.0)
             t0 = time.monotonic()
-            placed = self._run_policy(goal, seconds)
+            placed = self._run_policy(task, goal, seconds)
             now = self.where()
             self.publish(holding=False, block=now, phase="idle")
-            ok = placed and now == goal
+            ok = placed and (now == goal if goal else now not in (None, source))
             elapsed = time.monotonic() - t0
             if ok:
-                self.log(f"done: the block is on {stand_name(goal)} ({elapsed:.0f}s)")
+                self.log(f"done: the block is on {stand_name(now)} ({elapsed:.0f}s)")
             elif self.stop_requested:
                 self.log("stopped")
             else:
@@ -170,9 +176,8 @@ class Session:
         with torch.no_grad():
             return self.post(self.policy.select_action(self.pre(obs))).squeeze().cpu().numpy()
 
-    def _run_policy(self, goal: str, seconds: float) -> bool:
+    def _run_policy(self, task: str, goal: str | None, seconds: float) -> bool:
         """Policy control loop at FPS. Returns True once the block has been placed."""
-        task = instruction(goal)
         self.policy.reset()
         t0 = next_t = time.monotonic()
         held_since = None
@@ -193,9 +198,10 @@ class Session:
                 if holding and target["gripper.pos"] < 0 and joints["shoulder_tilt.pos"] > -60:
                     # The policy is about to let go: center the block with the camera first.
                     self.publish(phase="placing")
-                    self.log(f"lining it up over {stand_name(goal)}")
+                    stand = goal or min(STANDS, key=lambda s: abs(STANDS[s] - joints["base_pan.pos"]))
+                    self.log(f"lining it up over {stand_name(stand)}")
                     self.arm.target = {**target, "gripper.pos": CLOSE}
-                    self.arm.release_over(goal)
+                    self.arm.release_over(stand)
                     return True
                 self.arm.send(target)
                 next_t += 1.0 / FPS

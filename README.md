@@ -33,7 +33,7 @@ Ports: A shoulder, B turntable, D wrist, F claw.
 Hub on, room lit, block on a stand, webcam looking down at the robot.
 
 ```zsh
-lego-arm chat               # chat app ("left", "middle", "right", "where is it?", "do a lap", "stop")
+lego-arm chat               # chat app: what you type goes to the model ("Put the block on the left stand.")
 lego-arm chat --demo        # same, with a simulated arm
 lego-arm move middle        # one move from the command line
 ```
