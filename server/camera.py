@@ -40,6 +40,8 @@ class Camera:
 
     def __init__(self, index: int = 0, video: str | Path | None = None):
         self.cap = cv2.VideoCapture(index)
+        if not self.cap.isOpened():
+            raise RuntimeError(f"can't open webcam {index} (on macOS, allow camera access for the terminal)")
         self.frame: np.ndarray | None = None
         self.video = Path(video) if video else None
         self.writer = None
@@ -57,6 +59,8 @@ class Camera:
                 self.frame = frame
                 if self.writer is not None:
                     self.writer.write(frame)
+            else:
+                time.sleep(0.01)
 
     def latest(self, settle_s: float = 0.15) -> np.ndarray | None:
         """A copy of the newest frame, after letting motion blur settle."""

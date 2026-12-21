@@ -24,6 +24,8 @@ def clamp_target(value: float, limits: tuple) -> float:
     if value != value:  # NaN
         raise ValueError("NaN target")
     return max(limits[0], min(limits[1], value))
+
+
 def set_motor_limits(motor: Motor) -> None:
     motor.control.limits(DEFAULT_SPEED, DEFAULT_ACCELERATION)
 
@@ -117,10 +119,15 @@ def initialize_arm() -> bool:
 
 
 def apply_targets(base: float, shoulder: float, wrist: float, gripper: float) -> None:
-    set_target(motor_b, clamp_target(base, BASE_LIMITS))
-    set_target(motor_a, clamp_target(shoulder, SHOULDER_LIMITS))
-    set_target(motor_d, clamp_target(wrist, WRIST_LIMITS))
-    set_target(motor_f, nearest_wrapped_target(motor_f, clamp_target(gripper, GRIPPER_LIMITS)))
+    # Clamp everything before moving anything, so a NaN leaves all four targets unchanged.
+    base = clamp_target(base, BASE_LIMITS)
+    shoulder = clamp_target(shoulder, SHOULDER_LIMITS)
+    wrist = clamp_target(wrist, WRIST_LIMITS)
+    gripper = clamp_target(gripper, GRIPPER_LIMITS)
+    set_target(motor_b, base)
+    set_target(motor_a, shoulder)
+    set_target(motor_d, wrist)
+    set_target(motor_f, nearest_wrapped_target(motor_f, gripper))
 
 
 def stream_observation() -> None:

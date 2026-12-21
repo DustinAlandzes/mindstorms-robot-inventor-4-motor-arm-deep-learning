@@ -1,5 +1,5 @@
-"""Terminal chat app: an ASCII arm that follows the real joint angles, and a chat that
-turns "put it on the left" into a policy move. `lego-arm chat` starts it."""
+"""Terminal chat app: an ASCII arm that follows the real joint angles, and a chat whose
+messages go to the policy as its instruction. `lego-arm chat` starts it."""
 from __future__ import annotations
 
 import math

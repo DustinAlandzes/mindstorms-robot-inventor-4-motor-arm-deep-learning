@@ -20,12 +20,12 @@ lego-arm = "server.cli:main"
 packages = ["server"]
 
 [tool.pytest.ini_options]
-testpaths = ["server"]
+testpaths = ["server", "client"]
 python_files = ["*_test.py"]
 
 [tool.ruff]
 line-length = 120
-extend-exclude = ["outputs", "client"]
+extend-exclude = ["outputs", "client/receiver.py"]
 
 [tool.ruff.lint]
 select = ["F", "E9", "B", "UP", "SIM"]

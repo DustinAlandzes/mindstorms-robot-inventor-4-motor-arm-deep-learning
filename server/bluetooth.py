@@ -99,7 +99,11 @@ class Hub:
             print(f"connect failed ({type(error).__name__}: {error}); retrying once", flush=True)
             self.close()
             time.sleep(2)
-            self._connect_once()
+            try:
+                self._connect_once()
+            except Exception:
+                self.close()
+                raise
         if not self._first_packet.wait(first_packet_timeout_s):
             self.close()
             raise RuntimeError("the hub program started but sent no data")
@@ -110,7 +114,7 @@ class Hub:
 
     def send(self, targets: dict[str, float]) -> None:
         payload = pack(targets)
-        asyncio.run_coroutine_threadsafe(self._hub.write(payload), self._loop).result()
+        asyncio.run_coroutine_threadsafe(self._hub.write(payload), self._loop).result(timeout=5.0)
 
     def close(self) -> None:
         if self._loop is None:

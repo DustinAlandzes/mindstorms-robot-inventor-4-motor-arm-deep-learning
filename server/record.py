@@ -1,7 +1,7 @@
 """Record LeRobot episodes of the scripted pick and place (`lego-arm record`).
 
 One episode = one transfer to a random other stand, labeled with the instruction
-("Put the block on the left stand."). Each frame, sampled at --fps:
+("Put the block on the left stand."). Each frame, sampled at 20 fps:
   action = commanded joint targets, observation.state = measured joint angles,
   observation.images.front = webcam frame resized to 640x360 RGB.
 Episodes that fail, need more than one grasp attempt, or don't end with the block seen
@@ -18,9 +18,9 @@ from pathlib import Path
 
 import numpy as np
 
-from .arm import STANDS, Arm, connect_arm, stand_of
+from .arm import STANDS, Arm, connect_arm
 from .bluetooth import KEYS
-from .camera import Camera, find_block
+from .camera import Camera
 from .policy import FPS, IMG_H, IMG_W, dataset_image, instruction
 
 STOP_FILE = "/tmp/stop_recording"
@@ -111,7 +111,7 @@ def _record_batch(arm: Arm, sampler: FrameSampler, rng: random.Random, stand: st
                 failed += 1
                 print(f"  discarded: needed {attempt} grasp attempts")
                 continue
-            if stand_of(find_block(arm.camera.latest())) != dst:
+            if arm.where(0.15) != dst:
                 print(f"  discarded: block not seen on the {dst} stand; stopping")
                 break
             for frame in frames:

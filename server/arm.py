@@ -132,9 +132,13 @@ class Arm:
     def holding(self) -> bool:
         return self.pose()["gripper.pos"] <= HOLDING_MAX
 
-    def where(self) -> str | None:
+    def find(self, settle_s: float = 0.15) -> tuple[float, float] | None:
+        """Image position of the block's yellow top, or None (also without a camera)."""
+        return find_block(self.camera.latest(settle_s)) if self.camera else None
+
+    def where(self, settle_s: float = 0.2) -> str | None:
         """The stand the camera sees the block on."""
-        return stand_of(find_block(self.camera.latest(0.2))) if self.camera else None
+        return stand_of(self.find(settle_s))
 
     # -- scripted pick and place ------------------------------------------------
     def pick(self, stand: str, attempts: int = 3) -> int:
@@ -195,7 +199,7 @@ class Arm:
         """Rotate the base until the held block's yellow top is over the stand in the image."""
         dx = None
         for _ in range(max_steps):
-            found = find_block(self.camera.latest()) if self.camera else None
+            found = self.find()
             if found is None:
                 self.log("  align: block not visible")
                 return
@@ -208,7 +212,7 @@ class Arm:
 
     def _pick_base(self, stand: str) -> float:
         """Base angle for the grasp, shifted by how far the block sits from the stand center."""
-        found = find_block(self.camera.latest(0.05)) if self.camera else None
+        found = self.find(0.05)
         if found is None:
             return STANDS[stand]
         return STANDS[stand] + max(-10.0, min(10.0, (found[0] - STAND_X[stand]) / PX_PER_DEG))
