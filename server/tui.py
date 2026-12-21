@@ -14,7 +14,7 @@ from textual.containers import Horizontal
 from textual.widgets import Input, RichLog, Static
 
 from .arm import JOINT, LABEL, STANDS, parse_stand, stand_name
-from .policy import ArmState
+from .policy import ArmState, instruction
 
 NAME = "brick"
 
@@ -175,10 +175,12 @@ class DemoSession:
 
 
 # ---------------------------------------------------------------- app
+# The sentences the model was trained on (the middle stand is "front" in the dataset).
 HELP = (
-    "Everything you type goes to the model as its instruction. It was trained on\n"
-    "\"Put the block on the left stand.\" (left, front or right).\n"
-    "[b]Esc[/b] stops the arm, [b]Ctrl+C[/b] quits."
+    "I move the block between three stands: [b]left[/b], [b]front[/b] (the middle one) and [b]right[/b].\n"
+    "Type one of the sentences I was trained on:\n"
+    + "".join(f"  [b]{instruction(stand)}[/b]\n" for stand in ("left", "front", "right"))
+    + "[b]Esc[/b] stops the arm, [b]Ctrl+C[/b] quits."
 )
 CHEERS = ["on it!", "okay!", "beep boop, here we go", "sure thing", "let's do it"]
 
