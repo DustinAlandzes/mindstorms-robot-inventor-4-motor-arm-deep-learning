@@ -1,7 +1,8 @@
 # Programs that run on the LEGO hub
 
-These are [Pybricks](https://pybricks.com) MicroPython programs for the Robot Inventor
-(51515) hub. Everything else in the repo runs on your computer.
+These are [Pybricks](https://pybricks.com) MicroPython programs for the Robot Inventor (51515) hub. 
+
+Everything else in the repo runs on your computer.
 
 ## One-time setup: install Pybricks firmware
 
@@ -22,8 +23,10 @@ the center button to turn it back on.
 
 ## You don't upload these by hand
 
-Pybricks receives programs over Bluetooth when they run. `lego-arm` sends `receiver.py` and
-starts it every time it connects, and `lego-arm hub <name>` does the same for the others.
+Pybricks receives programs over Bluetooth when they run. 
+
+`lego-arm` sends `receiver.py` and starts it every time it connects, and `lego-arm hub <name>` does the same for the others.
+
 The hub only needs to be on.
 
 ## The programs
