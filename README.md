@@ -4,13 +4,13 @@ A LEGO Mindstorms Robot Inventor arm that moves a block between three stands whe
 Type "put it on the left", a fine-tuned [SmolVLA](https://huggingface.co/lerobot/smolvla_base) model
 looks through the laptop webcam, and the arm does it.
 
+Build Instructions: https://www.onekitprojects.com/51515/4-motor-arm
+
 Model: [f0000/lego_pick_place_smolvla](https://huggingface.co/f0000/lego_pick_place_smolvla) ·
 Dataset: [f0000/lego_pick_place_instruct_v2](https://huggingface.co/datasets/f0000/lego_pick_place_instruct_v2)
 
 - [`client/`](client/README.md) runs on the LEGO hub and moves the motors to the targets it receives over Bluetooth.
-- [`server/`](server/README.md) runs on your computer: Bluetooth link, camera, scripted pick and place, policy, chat app.
-
-As in LeRobot's remote inference, the robot is a thin client and the policy runs on a server.
+- [`server/`](server/README.md) runs on your computer
 
 This has only been tested on MacOS Golden Gate 27.3 on a Macbook Air M1.
 
@@ -21,23 +21,17 @@ This has only been tested on MacOS Golden Gate 27.3 on a Macbook Air M1.
    uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e .
    source .venv/bin/activate
    ```
-2. **Hub firmware** (once): install Pybricks, see [`client/README.md`](client/README.md). You never
-   upload the hub program yourself: `lego-arm` sends `client/receiver.py` each time it connects.
+2. **Hub firmware** (once): install Pybricks, see [`client/README.md`](client/README.md).
 3. **Model:**
    ```zsh
    hf download f0000/lego_pick_place_smolvla --include "checkpoints/v2_006000/*" --local-dir outputs/smolvla_hf
    ```
 
-Ports: A shoulder, B turntable, D wrist, F claw.
-
 ## Run
 
-Hub on, room lit, block on a stand, webcam looking down at the robot.
-
 ```zsh
-lego-arm chat               # chat app: what you type goes to the model ("Put the block on the left stand.")
-lego-arm chat --show-camera # same, plus a window with the live webcam
-lego-arm move middle        # one move from the command line
+lego-arm chat
+lego-arm move middle
 ```
 
 ## Train your own
@@ -72,12 +66,3 @@ lego-arm move middle        # one move from the command line
   above the block first and centers it with the camera before release.
 - About 2 s per prediction on an M1.
 - The first Bluetooth connection on macOS often drops
-
-## Development
-
-```zsh
-uv pip install --python .venv/bin/python pytest ruff
-pytest && ruff check .     # CI runs the same on every pull request
-```
-
-Hardware notes and calibration details: [`AGENTS.md`](AGENTS.md).
