@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lego-arm"
+version = "0.2.0"
+description = "LEGO Mindstorms Robot Inventor arm driven by a fine-tuned SmolVLA policy"
+requires-python = ">=3.12"
+dependencies = [
+    "lerobot[smolvla]==0.6.1",
+    "pybricksdev==2.3.2",
+    "textual==8.2.8",
+]
+
+[project.scripts]
+lego-arm = "server.cli:main"
+
+[tool.setuptools]
+packages = ["server"]
+
+[tool.pytest.ini_options]
+testpaths = ["server", "client"]
+python_files = ["*_test.py"]
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ["outputs", "client/receiver.py"]
+
+[tool.ruff.lint]
+select = ["F", "E9", "B", "UP", "SIM"]

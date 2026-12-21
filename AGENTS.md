@@ -2,92 +2,86 @@
 
 ## Project
 
-- This repo contains a Pybricks Python port of a Mindstorms Robot Inventor 4-motor arm controller, plus a LeRobot data collection, training and rollout pipeline built on top of it.
-- The main program is `gyro/gyro.py`. It drives the arm locally from the hub IMU and color sensor, and also streams `O` (measured joint angles) and `A` (commanded targets) 17-byte packets (`b"A"`/`b"O"` + 4 big-endian float32) on stdout after printing `stream_start`.
-- `gyro/hub_receiver.py` is the rollout-side hub program. It reads 16-byte target packets from stdin, moves the motors, and streams `O` packets back.
-- `lerobot_robot_4_motor_lego_arm/` (robot `4_motor_lego_arm`) and `lerobot_teleoperator_lego/` (teleop `lego_teleop`) are the LeRobot plugins. They talk to the hub over Pybricks BLE.
-- `record.sh`, `train.sh`, `rollout.sh` run `lerobot-record`, `lerobot-train` and `lerobot-rollout`. The existing recorded data is in `outputs/lego_block_dataset_v2` (10 episodes, 30 fps). `record.sh` now writes new recordings to `outputs/lego_block_dataset_v3`.
-- `scripts/analyze_dataset.py` prints the dataset statistics quoted in `docs/WHY_IT_FAILED.md`.
-- `pipeline_config.zsh` holds `LEGO_FPS` (default 20), the shared control rate sourced by `record.sh` (`--dataset.fps`) and `rollout.sh` (`--fps`). Keep it equal to the fps the training dataset was recorded at and below the hub loop rate (`UPDATE_INTERVAL_MS` in `gyro/gyro.py`).
-- `gyro/hub_diagnostics.py` is a short hardware diagnostics script for checking hub state, IMU, motors, and the color sensor.
-- `test.py` is a minimal known-good BLE deployment test.
+A LEGO Mindstorms Robot Inventor 4-motor arm (Pybricks firmware) that moves a block between three
+stands. A scripted, camera-guided controller records LeRobot datasets; a fine-tuned SmolVLA policy
+follows instructions like "Put the block on the left stand."; a terminal chat app drives it.
+
+- `client/` runs on the LEGO hub (Pybricks MicroPython; see `client/README.md`). `receiver.py` is the
+  one the computer uses: it reads 16-byte joint-target packets (4 big-endian float32) and streams
+  `O` packets with the measured angles after `stream_start`. `server` uploads and starts it on
+  every connect.
+- `server/` runs on the computer (installed with `uv pip install -e .`, command `lego-arm`):
+  - `bluetooth.py`: `Hub` (BLE connection, starts `client/receiver.py`, retries the first connect
+    once, stops the program on close), `PacketParser`, `KEYS`, `DEFAULT_POSE`.
+  - `camera.py`: `Camera` (threaded webcam, optional .mp4), `find_block`.
+  - `arm.py`: calibration (`STANDS`, `STAND_X/Y`, `LABEL`, `parse_stand`, `stand_of`), `LIMITS`,
+    motion constants, `Arm` (move/ease, scripted pick/place/transfer, camera alignment).
+  - `policy.py`: `load_policy`, `Session` (hub + camera + policy; `move_to(stand)`), `SAFE` limits.
+  - `record.py`: LeRobot recording. `tui.py`: chat app + demo session. `daemon.py`: manual control.
+    `cli.py`: `lego-arm` subcommands.
+- `README.md`: setup, running, recording and training. `outputs/` (gitignored): datasets,
+  checkpoints, videos.
 
 ## Environment
 
-- Python is expected to run from the local virtual environment: `.venv`.
-- Validate Python syntax with:
+- macOS, Python 3.12 in `.venv`: `uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e .`.
+- Tests (no hardware; `server/*_test.py` next to each module): `uv run --no-project --python .venv/bin/python --with pytest python -m pytest -q`.
+- Lint: `uvx ruff check .` (rules in `pyproject.toml`). CI (`.github/workflows/ci.yml`) runs lint and tests on pull requests.
+- `py_compile` and tests don't exercise hardware. Check robot changes with one real move.
+
+## Running
 
 ```zsh
-source .venv/bin/activate && python -m py_compile gyro/gyro.py gyro/hub_receiver.py gyro/hub_diagnostics.py
+lego-arm chat                        # chat app (--demo: no hardware, --record FILE.mp4)
+lego-arm move middle                 # one move with the policy
+lego-arm pick-place front left       # scripted move (--cycle front left right --rounds N)
+lego-arm daemon &                    # then: echo "move base=90 shoulder=-50" > /tmp/arm_cmd
 ```
 
-## Run Commands
+Before a run: hub on, room lit (the policy and the block detector need normal lighting), block on a stand.
 
-- Preferred development launcher from the repo root:
+## Hardware behavior
 
-```zsh
-./run_gyro.sh
-```
+- BLE: the first connection on macOS often fails with `BleakError: disconnected` during service
+  discovery; `Hub.connect` retries once, and re-running usually works. `TimeoutError` means
+  the hub isn't advertising: it's off, or a program is still running (green light: press the
+  Bluetooth button once).
+- Hub programs exit when the PC that started them disconnects, and the transport stops the program
+  before disconnecting, so the hub stays reachable. Startup waits can be aborted with the
+  Bluetooth button.
+- Firmware: custom Pybricks v4.0.1 build with a 30-minute idle timeout (stock is 3). Stock and custom
+  zips and `flash_when_dfu.sh` are in `~/pybricks-build`; DFU needs a USB cable/port that carries data.
+- Joints (degrees): shoulder A, `Direction.COUNTERCLOCKWISE`, -150 fully raised, block height on a
+  stand about -44 to -50. Base B: stands are ~100 deg apart and it stops 3-6 deg short. Wrist D: keep 0.
+  Claw F: positive closes (hard stop +21), negative opens (about -201). A held block stalls the
+  close around +10; reaching about +15 means nothing was grabbed. Hub/CLI limits (-170, 21).
+- Startup pose (`DEFAULT_POSE`): shoulder raised to -95 first, then base and wrist 0, claw -50.
+  Motor angles are not reset at startup.
 
-- Direct run command:
+## Calibration (current camera position only)
 
-```zsh
-source .venv/bin/activate && pybricksdev run ble --stay-connected --name "Pybricks Hub" gyro/gyro.py
-```
+- Camera: laptop webcam, OpenCV index 0, 1280x720, looking down at the robot, arm facing the camera.
+- `STANDS` (commanded base angle): right 90, front -14 (called "middle"), left -118. They sit past
+  the stands because the base undershoots; grasps are tuned to that, so don't add exact positioning
+  (it shifted grasps 3-5 deg and knocked the block off).
+- `STAND_X/STAND_Y`: image position of the block's yellow top when centered on each stand.
+- Approach from above (shoulder -90 or higher) before rotating, or the jaws sweep the block off.
 
-- Diagnostics command:
+## Data, training, policy
 
-```zsh
-cd gyro
-pybricksdev run ble --name "Pybricks Hub" hub_diagnostics.py
-```
-
-## Known BLE Quirk
-
-- On macOS, the first BLE connection attempt may fail with `bleak.exc.BleakError: disconnected` before the script is uploaded.
-- This is not caused by `gyro/gyro.py`; it happens during CoreBluetooth service discovery.
-- `run_gyro.sh` works around this by retrying the first failed connection once.
-- If BLE is flaky, an immediate retry is usually more useful than changing the robot code.
-
-## Current Robot Behavior
-
-- Port A is the lift motor and is intentionally initialized with `Direction.COUNTERCLOCKWISE`.
-- The lift mapping currently uses `clamp(pitch, -20, 50) * -3`.
-- The turntable uses yaw limited to `[-90, 90]` and maps to motor B with `yaw * -3`.
-- The wrist uses a nonlinear roll response: `roll * abs(roll) * 180` on motor D.
-- The claw uses the color sensor reflection reading on port C and maps it to motor F.
-- The program stops cleanly when the hub Bluetooth button is pressed.
-
-## Motion Tuning Notes
-
-- Continuous control works better with `motor.run_target(..., wait=False)` than `track_target()` for this project.
-- Removing `round()` from target updates reduced quantization jitter.
-- The control loop reads heading, tilt, and reflection once per cycle before updating all motors.
-- Hardware feel still needs real-robot validation; `py_compile` only checks syntax.
-
-## Useful Troubleshooting
-
-- If the robot behavior seems wrong, first confirm the hub is healthy with `gyro/hub_diagnostics.py`.
-- The last known-good diagnostics output showed:
-  - `reset_reason: 0`
-  - `imu_ready: True`
-  - motors and color sensor responding normally
-- If a run appears stuck during startup, check whether the controller is actually flat enough for IMU calibration.
-- If redeploys are awkward, avoid `--no-wait` during normal iteration because it leaves the control loop running on the hub.
-
-## Review Follow-up
-
-- One remaining review concern is that startup waits in `initialize_arm()` do not currently have a dedicated abort path.
-- Do not add an automatic timeout casually; that could bypass IMU calibration and make control behavior worse.
-- If this area is changed later, prefer a manual abort path during startup over an auto-continue timeout.
-
-## Simulation
-
-- `sim/` is a MuJoCo + Gymnasium model of the arm (`LegoArm4Motor-v0`). It is separate from the hub code and never imports `pybricks`.
-- `LegoArm4Motor-lerobot-v0` matches the real dataset schema (`outputs/lego_block_dataset_v2/meta/info.json`): 30 fps, `observation.state` (4,), `observation.images.front` (480, 640, 3), names `base_pan.pos, shoulder_tilt.pos, wrist_roll.pos, gripper.pos`. It also emulates the 20 Hz hub update rate and a 3 step action latency. `sim.record_demos` writes this schema by default. Keep `sim/lego_arm_env.py` constants in sync with `info.json` (`tests/test_sim.py` checks it).
-- `sim/teleop_mapping.py` mirrors the mapping in `gyro/gyro.py`. If you change the mapping constants in `gyro.py`, update it; `tests/test_sim.py` fails on drift.
-- Install with `pip install -r requirements-sim.txt` (not `requirements.txt`, which is a macOS-only freeze).
-- Tests: `source .venv/bin/activate && python -m pytest -q` (`pytest.ini` limits collection to `tests/`). The plugin tests in `lerobot_robot_4_motor_lego_arm/tests` and `lerobot_teleoperator_lego/tests` need `lerobot` installed; run them explicitly, for example `python -m pytest lerobot_teleoperator_lego/tests`. Rendering tests skip without offscreen GL (`MUJOCO_GL=egl` or `osmesa`).
-- Record scripted demos: `python -m sim.record_demos --episodes 2 --out outputs/demos`.
-- See `sim/README.md` for assumptions and `docs/WHY_IT_FAILED.md` for the failure analysis.
-
+- Recording: `lego-arm record --start STAND --episodes N --root DIR --repo-id NAME` (finalizes the
+  dataset every `--batch` episodes). Stop between episodes with `touch /tmp/stop_recording`; killing
+  the recorder mid-save corrupts the parquet files.
+- Public on Hugging Face (user `f0000`): dataset `lego_pick_place_instruct_v2` (108 episodes: 60, then
+  48 random-start) and model `lego_pick_place_smolvla` (`checkpoints/008000` from the first 60,
+  `checkpoints/v2_006000`, the default). Local copies in `outputs/`.
+- Training (steps in `README.md`; Colab A100 via the `colab-other-mcp` tools, ~1.5 steps/s at batch 64):
+  `lerobot-train --policy.path=lerobot/smolvla_base --dataset.repo_id=... --dataset.root=... --dataset.video_backend=pyav --policy.device=cuda --policy.push_to_hub=false --policy.empty_cameras=2 --batch_size=64 --steps=8000 --save_freq=2000 --rename_map='{"observation.images.front": "observation.images.camera1"}'`.
+  Upload checkpoints as they appear (runtimes can disappear); poll the runtime with short calls.
+  Check ideas offline on recorded frames before paying for a training run.
+- The policy needs two helpers, both built into `policy.Session`: start above the stand the camera
+  sees the block on (it learned that episodes start there), and center the block with the camera
+  before release (it stops ~6 deg short).
+- Inference: ~1.9-2.1 s per 50-action chunk on an M1 (MPS), so the arm pauses between chunks.
+  Fewer flow steps and fp16 don't help. Overlapping inference with execution would need < 1.25 s
+  per chunk (tried and removed).

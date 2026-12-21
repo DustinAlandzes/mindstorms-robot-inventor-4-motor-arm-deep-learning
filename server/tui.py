@@ -1,0 +1,285 @@
+"""Terminal chat app: an ASCII arm that follows the real joint angles, and a chat whose
+messages go to the policy as its instruction. `lego-arm chat` starts it."""
+from __future__ import annotations
+
+import math
+import random
+import threading
+import time
+
+from rich.text import Text
+from textual import work
+from textual.app import App, ComposeResult
+from textual.containers import Horizontal
+from textual.widgets import Input, RichLog, Static
+
+from .arm import JOINT, LABEL, STANDS, parse_stand, stand_name
+from .policy import ArmState, instruction
+
+NAME = "brick"
+
+# ---------------------------------------------------------------- ascii scene
+W, H = 48, 15
+PIVOT = (24, 3)
+STAND_COL = {"left": 8, "front": 24, "right": 40}
+STAND_TOP = 10  # row of the stand platform
+
+
+def base_to_col(base: float) -> float:
+    pts = sorted((STANDS[name], col) for name, col in STAND_COL.items())
+    if base <= pts[0][0]:
+        return pts[0][1] + (base - pts[0][0]) * 0.15
+    for (a0, c0), (a1, c1) in zip(pts, pts[1:], strict=False):
+        if base <= a1:
+            return c0 + (c1 - c0) * (base - a0) / (a1 - a0)
+    return pts[-1][1] + (base - pts[-1][0]) * 0.15
+
+
+def shoulder_to_row(shoulder: float) -> float:
+    # -150 = fully raised, about -45 = jaws at block height on a stand.
+    frac = (shoulder + 150.0) / 105.0
+    return 4.0 + max(0.0, min(1.15, frac)) * (STAND_TOP - 2 - 4.0)
+
+
+def render_scene(joints: dict, block: str | None, holding: bool, phase: str) -> Text:
+    grid = [[(" ", "")] * W for _ in range(H)]
+
+    def put(x: int, y: int, ch: str, style: str = "") -> None:
+        if 0 <= x < W and 0 <= y < H:
+            grid[y][x] = (ch, style)
+
+    def puts(x: int, y: int, s: str, style: str = "") -> None:
+        for i, ch in enumerate(s):
+            put(x + i, y, ch, style)
+
+    # floor and stands
+    puts(0, H - 2, "▀" * W, "grey35")
+    for name, col in STAND_COL.items():
+        puts(col - 3, STAND_TOP, "▄▄▄▄▄▄▄", "bold dark_cyan")
+        for y in range(STAND_TOP + 1, H - 2):
+            puts(col - 1, y, "███", "grey23")
+        puts(col - len(LABEL[name]) // 2, H - 1, LABEL[name], "grey50")
+        if block == name and not holding:
+            puts(col - 2, STAND_TOP - 2, "▄▄▄▄▄", "bold yellow")
+            puts(col - 2, STAND_TOP - 1, "█▒▒▒█", "bold cyan")
+
+    # turret
+    puts(PIVOT[0] - 3, 0, "╭─────╮", "grey70")
+    puts(PIVOT[0] - 3, 1, "│ ◕‿◕ │", "bold white")
+    puts(PIVOT[0] - 3, 2, "╰──┬──╯", "grey70")
+
+    # arm: line from the pivot to the claw
+    tip_x = base_to_col(joints.get("base_pan.pos", 0.0))
+    tip_y = shoulder_to_row(joints.get("shoulder_tilt.pos", -95.0))
+    x0, y0 = PIVOT[0], PIVOT[1]
+    steps = int(max(abs(tip_x - x0), abs(tip_y - y0)) * 2) + 1
+    dx, dy = (tip_x - x0) / steps, (tip_y - y0) / steps
+    slope = (tip_y - y0) / (abs(tip_x - x0) + 1e-6)
+    ch = "│" if slope > 2.5 else ("╲" if tip_x > x0 else "╱") if slope > 0.35 else "─"
+    for i in range(1, steps):
+        put(round(x0 + dx * i), round(y0 + dy * i), ch, "bold white")
+
+    # claw
+    cx, cy = round(tip_x), round(tip_y)
+    gripper = joints.get("gripper.pos", -120.0)
+    if holding:
+        puts(cx - 2, cy, "╞███╡", "bold white")
+        puts(cx - 1, cy, "███", "bold yellow")
+        puts(cx - 1, cy + 1, "▒▒▒", "bold cyan")
+    elif gripper < -40:
+        puts(cx - 2, cy, "╱   ╲", "bold white")
+    else:
+        puts(cx - 1, cy, "╲_╱", "bold white")
+
+    out = Text()
+    for row in grid:
+        for ch, style in row:
+            out.append(ch, style=style or None)
+        out.append("\n")
+    claw = "holding" if holding else ("open" if gripper < -40 else "closed")
+    out.append(f"base {joints.get('base_pan.pos', 0):4.0f}°  shoulder {joints.get('shoulder_tilt.pos', 0):4.0f}°  claw {claw}\n", style="grey62")
+    seen = {None: "not seen", "held": "in the claw"}.get(block, f"on {LABEL.get(block, block)}")
+    out.append(f"{phase}", style="bold magenta" if phase not in ("idle", "offline") else "grey62")
+    out.append(f" · block {seen}", style="grey62")
+    return out
+
+
+# ---------------------------------------------------------------- demo session
+class DemoSession:
+    """Simulated arm with the same interface as policy.Session, for trying the UI without hardware."""
+
+    def __init__(self, on_state, on_log):
+        self.on_state, self.on_log = on_state, on_log
+        self.state = ArmState(joints={"base_pan.pos": 0.0, "shoulder_tilt.pos": -95.0, "wrist_roll.pos": 0.0, "gripper.pos": -120.0})
+        self.state.block = "front"
+        self.stop_requested = False
+        self.lock = threading.Lock()
+
+    def _animate(self, seconds: float, **targets) -> None:
+        start = dict(self.state.joints)
+        t0 = time.monotonic()
+        while (t := (time.monotonic() - t0) / seconds) < 1 and not self.stop_requested:
+            ease = 0.5 - 0.5 * math.cos(math.pi * t)
+            for k, v in targets.items():
+                self.state.joints[JOINT[k]] = start[JOINT[k]] + (v - start[JOINT[k]]) * ease
+            self.on_state(self.state)
+            time.sleep(0.04)
+        for k, v in targets.items():
+            self.state.joints[JOINT[k]] = v
+        self.on_state(self.state)
+
+    def connect(self) -> None:
+        self.state.phase = "warming up"
+        self.on_state(self.state)
+        self.on_log("demo mode: no hardware, the arm is simulated")
+        time.sleep(0.8)
+        self.state.phase = "idle"
+        self.on_state(self.state)
+        self.on_log("ready")
+
+    def move_to(self, goal: str | None = None, seconds: float = 30.0, task: str | None = None) -> dict:
+        goal = goal or parse_stand(task or "")  # no model here: pick the stand out of the text
+        if goal is None:
+            self.on_log("the demo arm has no model; name a stand: left, middle or right")
+            return {"ok": False}
+        with self.lock:
+            self.stop_requested = False
+            src = self.state.block
+            if src == goal:
+                self.on_log(f"the block is already on {stand_name(goal)}")
+                return {"ok": True, "already": True}
+            self.on_log(f"block is on {stand_name(src)}, moving it to {stand_name(goal)}")
+            t0 = time.monotonic()
+            self.state.phase = "reaching"
+            self._animate(1.0, shoulder=-95, gripper=-150)
+            self._animate(1.2, base=STANDS[src] + random.uniform(-3, 3))
+            self._animate(1.0, shoulder=-50)
+            self._animate(0.6, gripper=10)
+            self.state.holding, self.state.block, self.state.phase = True, "held", "holding"
+            self.on_log("got it")
+            self._animate(0.8, shoulder=-90)
+            self._animate(1.8, base=STANDS[goal])
+            self.state.phase = "placing"
+            self.on_log(f"lining it up over {stand_name(goal)}")
+            self._animate(1.0, shoulder=-47)
+            self._animate(0.5, gripper=-120)
+            self.state.holding, self.state.block = False, goal
+            self._animate(0.8, shoulder=-95)
+            self.state.phase = "idle"
+            self.on_state(self.state)
+            self.on_log(f"done: the block is on {stand_name(goal)} ({time.monotonic() - t0:.0f}s)")
+            return {"ok": True, "block": goal}
+
+    def close(self) -> None:
+        pass
+
+
+# ---------------------------------------------------------------- app
+# The sentences the model was trained on (the middle stand is "front" in the dataset).
+HELP = (
+    "I move the block between three stands: [b]left[/b], [b]front[/b] (the middle one) and [b]right[/b].\n"
+    "Type one of the sentences I was trained on:\n"
+    + "".join(f"  [b]{instruction(stand)}[/b]\n" for stand in ("left", "front", "right"))
+    + "[b]Ctrl+C[/b] quits."
+)
+CHEERS = ["on it!", "okay!", "beep boop, here we go", "sure thing", "let's do it"]
+
+
+class RobotApp(App):
+    CSS = """
+    Screen { background: #15151c; }
+    #title { height: 1; color: #7fd1d1; text-style: bold; padding: 0 1; }
+    #scene { width: 54; border: round #3a3f4b; padding: 0 1; height: 19; }
+    #chat { border: round #3a3f4b; padding: 0 1; height: 19; }
+    #prompt { border: round #7fd1d1; margin: 0 0; }
+    """
+    BINDINGS = [("ctrl+c", "quit", "quit")]
+
+    def __init__(self, demo: bool, session=None):
+        super().__init__()
+        self.demo = demo
+        self.session = session  # real policy.Session, already connected (see cli.chat)
+        self.ready = session is not None
+        self.busy = False
+        self._state = None
+        self._dirty = True
+
+    def compose(self) -> ComposeResult:
+        yield Static(f"🧱 {NAME} · lego arm · smolvla{' · demo' if self.demo else ''}", id="title")
+        with Horizontal():
+            yield Static(id="scene")
+            yield RichLog(id="chat", wrap=True, markup=True, min_width=20)
+        yield Input(placeholder="tell brick where to put the block…", id="prompt")
+
+    def on_mount(self) -> None:
+        self.chat = self.query_one("#chat", RichLog)
+        self.scene = self.query_one("#scene", Static)
+        self.say(f"hi! I'm {NAME}. {HELP}")
+        self.set_interval(1 / 15, self.refresh_scene)
+        self.query_one("#prompt", Input).focus()
+        self.start_session()
+
+    # chat helpers (callable from worker threads via call_from_thread)
+    def say(self, message: str) -> None:
+        self.chat.write(Text.from_markup(f"[bold #7fd1d1]{NAME} ›[/] {message}"))
+
+    def log_from_thread(self, message: str) -> None:
+        self.call_from_thread(self.say, message)
+
+    def state_from_thread(self, state) -> None:
+        self._state = state
+        self._dirty = True
+
+    def refresh_scene(self) -> None:
+        if self._state is None or not self._dirty:
+            return
+        s = self._state
+        self.scene.update(render_scene(dict(s.joints), s.block, s.holding, s.phase))
+        self._dirty = False
+
+    def start_session(self) -> None:
+        if self.session is not None:  # real robot: connected before the UI started
+            self.session.on_state = self.state_from_thread
+            self.session.on_log = self.log_from_thread
+            self.state_from_thread(self.session.state)
+            self.say("connected to the arm. ready!")
+            return
+        self.start_demo()
+
+    @work(thread=True, exclusive=True, group="robot")
+    def start_demo(self) -> None:
+        self.session = DemoSession(on_state=self.state_from_thread, on_log=self.log_from_thread)
+        self.session.connect()
+        self.ready = True
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        text = event.value.strip()
+        event.input.value = ""
+        if not text:
+            return
+        self.chat.write(Text.from_markup(f"[bold white]you ›[/] {text}"))
+        self.handle(text)
+
+    def handle(self, text: str) -> None:
+        """Send the text to the model as its instruction."""
+        if not self.ready:
+            self.say("still warming up, one sec…")
+        elif self.busy:
+            self.say("I'm busy moving the block, one sec…")
+        else:
+            self.say(random.choice(CHEERS))
+            self.run_robot(text)
+
+    @work(thread=True, exclusive=True, group="robot")
+    def run_robot(self, text: str) -> None:
+        self.busy = True
+        try:
+            self.session.move_to(task=text)
+        except Exception as error:  # noqa: BLE001
+            self.log_from_thread(f"[red]error: {type(error).__name__}: {error}[/]")
+        finally:
+            self.busy = False
+
+    def on_unmount(self) -> None:
+        if self.session is not None and self.busy:
+            self.session.stop_requested = True
