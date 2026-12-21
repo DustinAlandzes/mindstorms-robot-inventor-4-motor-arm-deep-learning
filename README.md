@@ -36,6 +36,7 @@ Hub on, room lit, block on a stand, webcam looking down at the robot.
 
 ```zsh
 lego-arm chat               # chat app: what you type goes to the model ("Put the block on the left stand.")
+lego-arm chat --show-camera # same, plus a window with the live webcam
 lego-arm move middle        # one move from the command line
 ```
 
