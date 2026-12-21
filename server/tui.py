@@ -180,7 +180,7 @@ HELP = (
     "I move the block between three stands: [b]left[/b], [b]front[/b] (the middle one) and [b]right[/b].\n"
     "Type one of the sentences I was trained on:\n"
     + "".join(f"  [b]{instruction(stand)}[/b]\n" for stand in ("left", "front", "right"))
-    + "[b]Esc[/b] stops the arm, [b]Ctrl+C[/b] quits."
+    + "[b]Ctrl+C[/b] quits."
 )
 CHEERS = ["on it!", "okay!", "beep boop, here we go", "sure thing", "let's do it"]
 
@@ -193,7 +193,7 @@ class RobotApp(App):
     #chat { border: round #3a3f4b; padding: 0 1; height: 19; }
     #prompt { border: round #7fd1d1; margin: 0 0; }
     """
-    BINDINGS = [("ctrl+c", "quit", "quit"), ("escape", "stop", "stop the arm")]
+    BINDINGS = [("ctrl+c", "quit", "quit")]
 
     def __init__(self, demo: bool, session=None):
         super().__init__()
@@ -265,7 +265,7 @@ class RobotApp(App):
         if not self.ready:
             self.say("still warming up, one sec…")
         elif self.busy:
-            self.say("I'm busy moving the block, press [b]Esc[/b] to stop")
+            self.say("I'm busy moving the block, one sec…")
         else:
             self.say(random.choice(CHEERS))
             self.run_robot(text)
@@ -279,13 +279,6 @@ class RobotApp(App):
             self.log_from_thread(f"[red]error: {type(error).__name__}: {error}[/]")
         finally:
             self.busy = False
-
-    def action_stop(self) -> None:
-        if self.session is not None and self.busy:
-            self.session.stop_requested = True
-            self.say("stopping…")
-        else:
-            self.say("I'm not moving")
 
     def on_unmount(self) -> None:
         if self.session is not None and self.busy:
