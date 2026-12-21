@@ -64,3 +64,21 @@ def test_actions_are_clamped_to_the_safe_range():
 def test_already_there():
     session = session_with([], seen=["left"])
     assert session.move_to("left") == {"ok": True, "already": True}
+
+
+def test_quiet_hides_c_level_output_and_replays_it_on_failure(capfd):
+    import os
+
+    import pytest
+
+    from server.policy import quiet
+
+    with quiet():
+        os.write(2, b"objc[1]: Class AVFFrameReceiver is implemented in both\n")
+        print("Loading weights")
+    assert capfd.readouterr() == ("", "")
+
+    with pytest.raises(RuntimeError), quiet():
+        os.write(2, b"context for the error\n")
+        raise RuntimeError("load failed")
+    assert "context for the error" in capfd.readouterr().err

@@ -9,8 +9,19 @@
 from __future__ import annotations
 
 import argparse
+import logging
+import os
 import sys
 import time
+
+
+def _hide_library_noise() -> None:
+    """No progress bars or library warnings in the terminal. tqdm reads TQDM_DISABLE when it is
+    first imported, so this runs before anything imports lerobot or pybricksdev."""
+    os.environ.setdefault("TQDM_DISABLE", "1")  # model loading and the hub program upload
+    os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
+    os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")  # "`torch_dtype` is deprecated"
+    logging.getLogger("lerobot").setLevel(logging.ERROR)  # "Device 'cuda' is not available"
 
 
 def _session(args):
@@ -96,6 +107,7 @@ def daemon(args) -> None:
 
 
 def main() -> None:
+    _hide_library_noise()
     from .arm import STANDS
     from .policy import DEFAULT_POLICY
 

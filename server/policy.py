@@ -8,10 +8,13 @@ camera first (the policy stops a few degrees short).
 """
 from __future__ import annotations
 
+import os
+import sys
+import tempfile
 import threading
 import time
-from collections.abc import Callable
-from contextlib import ExitStack
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -42,6 +45,37 @@ def instruction(stand: str) -> str:
 def dataset_image(frame: np.ndarray) -> np.ndarray:
     """Webcam BGR frame -> the 640x360 RGB image stored in the dataset."""
     return cv2.cvtColor(cv2.resize(frame, (IMG_W, IMG_H), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB)
+
+
+@contextmanager
+def quiet() -> Iterator[None]:
+    """Hide everything written to the terminal inside the block, including what C libraries
+    write directly (macOS's duplicate-class warnings when lerobot loads PyAV next to OpenCV).
+    If the block fails, the hidden output is printed so the error keeps its context."""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    saved = os.dup(1), os.dup(2)
+    with tempfile.TemporaryFile() as captured:
+        os.dup2(captured.fileno(), 1)
+        os.dup2(captured.fileno(), 2)
+        try:
+            yield
+        except BaseException:
+            _restore(saved)
+            captured.seek(0)
+            sys.stderr.write(captured.read().decode(errors="replace"))
+            raise
+        else:
+            _restore(saved)
+
+
+def _restore(saved: tuple[int, int]) -> None:
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os.dup2(saved[0], 1)
+    os.dup2(saved[1], 2)
+    os.close(saved[0])
+    os.close(saved[1])
 
 
 def load_policy(path: str):
@@ -102,7 +136,8 @@ class Session:
     def connect(self) -> None:
         self.publish(phase="warming up")
         self.log("loading the policy (first load takes a few seconds)")
-        self.policy, self.pre, self.post = load_policy(self.policy_path)
+        with quiet():
+            self.policy, self.pre, self.post = load_policy(self.policy_path)
         self.log("connecting to the hub over Bluetooth")
         self.arm = self._resources.enter_context(connect_arm(self.video, log=self.log, show_camera=self.show_camera))
         self.arm.raise_clear()
