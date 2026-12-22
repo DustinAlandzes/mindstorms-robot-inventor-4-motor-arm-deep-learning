@@ -1,5 +1,5 @@
 """Runs the real hub program on fake Pybricks modules and checks it against the server side
-of the protocol (server/bluetooth.py): startup pose, packets in both directions, clamping,
+of the protocol (hub.py): startup pose, packets in both directions, clamping,
 bad packets, and the two ways the program stops."""
 from __future__ import annotations
 
@@ -10,10 +10,10 @@ import sys
 import types
 from pathlib import Path
 
-from server.arm import JOINT, LIMITS
-from server.bluetooth import DEFAULT_POSE, RECEIVER, PacketParser, pack
+from lerobot_robot_lego_4_motor_arm.hub import DEFAULT_POSE, LIMITS, RECEIVER, PacketParser, pack
 
 PORTS = {"A": "shoulder_tilt.pos", "B": "base_pan.pos", "D": "wrist_roll.pos", "F": "gripper.pos"}
+JOINT = {"base": "base_pan.pos", "shoulder": "shoulder_tilt.pos", "wrist": "wrist_roll.pos", "gripper": "gripper.pos"}
 
 
 class FakeHub:

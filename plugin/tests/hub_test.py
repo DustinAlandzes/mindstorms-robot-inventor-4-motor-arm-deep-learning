@@ -2,8 +2,8 @@ import pybricksdev.ble
 import pybricksdev.connections.pybricks
 import pytest
 
-from server import bluetooth
-from server.bluetooth import DEFAULT_POSE, KEYS, Hub, PacketParser, pack, unpack
+from lerobot_robot_lego_4_motor_arm import hub as bluetooth
+from lerobot_robot_lego_4_motor_arm.hub import DEFAULT_POSE, KEYS, Hub, PacketParser, pack, unpack
 
 
 def packet(kind: str, *values: float) -> bytes:

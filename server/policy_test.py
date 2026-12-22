@@ -3,7 +3,7 @@ import numpy as np
 
 from server.arm import Arm
 from server.arm_test import FakeHub
-from server.bluetooth import KEYS
+from lerobot_robot_lego_4_motor_arm.hub import KEYS
 from server.policy import SAFE, Session
 
 

@@ -6,15 +6,19 @@ A LEGO Mindstorms Robot Inventor 4-motor arm (Pybricks firmware) that moves a bl
 stands. A scripted, camera-guided controller records LeRobot datasets; a fine-tuned SmolVLA policy
 follows instructions like "Put the block on the left stand."; a terminal chat app drives it.
 
-- `client/` runs on the LEGO hub (Pybricks MicroPython; see `client/README.md`). `receiver.py` is the
-  one the computer uses: it reads 16-byte joint-target packets (4 big-endian float32) and streams
-  `O` packets with the measured angles after `stream_start`. `server` uploads and starts it on
-  every connect.
-- `server/` runs on the computer (installed with `uv pip install -e .`, command `lego-arm`):
-  - `bluetooth.py`: `Hub` (BLE connection, starts `client/receiver.py`, retries the first connect
-    once, stops the program on close), `PacketParser`, `KEYS`, `DEFAULT_POSE`.
+- `plugin/` is the LeRobot plugin, published to PyPI as `lerobot_robot_lego_4_motor_arm` (project
+  name spelled with underscores: LeRobot only imports installed packages whose name starts with
+  `lerobot_robot_`). Package `plugin/lerobot_robot_lego_4_motor_arm/`:
+  - `receiver.py`: the Pybricks MicroPython program that runs on the hub. It reads 16-byte
+    joint-target packets (4 big-endian float32) and streams `O` packets with the measured angles
+    after `stream_start`. `Hub` uploads and starts it on every connect.
+  - `hub.py`: `Hub` (BLE connection, retries the first connect once, stops the program on close),
+    `PacketParser`, `KEYS`, `DEFAULT_POSE`, `LIMITS`, `clamp`.
+  - `lego_4_motor_arm.py`, `config_lego_4_motor_arm.py`: the LeRobot `Robot` (`--robot.type=lego_4_motor_arm`).
+  - Tests are in `plugin/tests/` (hub program on fake Pybricks modules, `Hub` on a fake BLE link, the Robot).
+- `server/` runs on the computer (installed with `uv pip install -e plugin -e .`, command `lego-arm`):
   - `camera.py`: `Camera` (threaded webcam, optional .mp4), `find_block`.
-  - `arm.py`: calibration (`STANDS`, `STAND_X/Y`, `LABEL`, `parse_stand`, `stand_of`), `LIMITS`,
+  - `arm.py`: calibration (`STANDS`, `STAND_X/Y`, `LABEL`, `parse_stand`, `stand_of`),
     motion constants, `Arm` (move/ease, scripted pick/place/transfer, camera alignment).
   - `policy.py`: `load_policy`, `Session` (hub + camera + policy; `move_to(stand)`), `SAFE` limits.
   - `record.py`: LeRobot recording. `tui.py`: chat app + demo session. `daemon.py`: manual control.
@@ -24,9 +28,10 @@ follows instructions like "Put the block on the left stand."; a terminal chat ap
 
 ## Environment
 
-- macOS, Python 3.12 in `.venv`: `uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e .`.
-- Tests (no hardware; `server/*_test.py` next to each module): `uv run --no-project --python .venv/bin/python --with pytest python -m pytest -q`.
-- Lint: `uvx ruff check .` (rules in `pyproject.toml`). CI (`.github/workflows/ci.yml`) runs lint and tests on pull requests.
+- macOS, Python 3.12 in `.venv`: `uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e plugin -e .`.
+- Tests (no hardware; `server/*_test.py` next to each module, plugin tests in `plugin/tests/`): `uv run --no-project --python .venv/bin/python --with pytest python -m pytest -q`.
+- Lint: `uvx ruff check .` (rules in `pyproject.toml`). CI (`.github/workflows/ci.yml`) runs lint and tests on pull requests, and builds and tests the plugin wheel on its own.
+- Release the plugin: bump `version` in `plugin/pyproject.toml`, merge, then `git tag plugin-vX.Y.Z && git push origin plugin-vX.Y.Z`; `.github/workflows/publish-plugin.yml` publishes to PyPI (trusted publishing, no token in GitHub).
 - `py_compile` and tests don't exercise hardware. Check robot changes with one real move.
 
 ## Running

@@ -8,4 +8,5 @@ datasets/
 .DS_Store
 .idea/
 .pytest_cache/
-.ruff_cache
+.ruff_cachedist/
+build/

@@ -10,8 +10,9 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
+from lerobot_robot_lego_4_motor_arm.hub import Hub, clamp
+
 from .camera import Camera, find_block
-from .bluetooth import KEYS, Hub
 
 # -- calibration --------------------------------------------------------------
 # Commanded base angle over each stand. The base stops 3-6 deg short, so these sit past
@@ -25,12 +26,6 @@ ALIASES = {"middle": "front", "center": "front", "centre": "front"}
 PX_PER_DEG = 3.0  # image x moves ~3 px per degree of base near the stands
 
 # -- motion constants (degrees) -------------------------------------------------
-LIMITS = {  # same as client/receiver.py
-    "base_pan.pos": (-270.0, 270.0),
-    "shoulder_tilt.pos": (-150.0, 60.0),
-    "wrist_roll.pos": (-180.0, 180.0),
-    "gripper.pos": (-170.0, 21.0),
-}
 SAFE_SHOULDER = -95.0  # high enough to rotate without sweeping a stand
 CARRY_SHOULDER = -90.0
 APPROACH_SHOULDER = -64.0  # fast down to here, then ease the rest
@@ -66,17 +61,6 @@ def stand_of(found: tuple[float, float] | None) -> str | None:
     name = min(STAND_X, key=lambda n: abs(STAND_X[n] - found[0]))
     ok = abs(found[0] - STAND_X[name]) <= 60 and abs(found[1] - STAND_Y[name]) <= 40
     return name if ok else None
-
-
-def clamp(joints: dict[str, float], limits: dict = LIMITS) -> dict[str, float]:
-    out = {}
-    for key in KEYS:
-        value = float(joints[key])
-        if value != value:  # NaN
-            raise ValueError(f"{key} is NaN")
-        lo, hi = limits[key]
-        out[key] = min(hi, max(lo, value))
-    return out
 
 
 class Arm:
