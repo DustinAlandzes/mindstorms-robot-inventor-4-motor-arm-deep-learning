@@ -15,12 +15,36 @@ jobs:
           python-version: "3.12"
           activate-environment: true
           enable-cache: true
-          cache-dependency-glob: pyproject.toml
+          cache-dependency-glob: "**/pyproject.toml"
       - name: Install
-        run: uv pip install --torch-backend cpu -e . pytest ruff
+        run: uv pip install --torch-backend cpu -e plugin -e . pytest ruff
       - name: Lint
         run: ruff check .
       - name: Test
         run: pytest -q
       - name: CLI starts
         run: lego-arm --help
+
+  # The published plugin must work on its own, without the rest of this repo.
+  plugin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          activate-environment: true
+          enable-cache: true
+          cache-dependency-glob: plugin/pyproject.toml
+      - name: Build
+        run: uv build plugin
+      - name: Check the package
+        run: |
+          uvx twine check plugin/dist/*
+          unzip -l plugin/dist/*.whl | grep -q "lerobot_robot_lego_4_motor_arm/receiver.py"
+      - name: Install the built wheel (not the source) and test it
+        run: |
+          uv pip install --torch-backend cpu plugin/dist/*.whl pytest
+          pytest -q plugin/tests
+      - name: LeRobot finds the plugin
+        run: python -c "from lerobot.utils.import_utils import register_third_party_plugins as r; from lerobot.robots.config import RobotConfig as C; r(); assert 'lego_4_motor_arm' in C.get_known_choices()"

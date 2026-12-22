@@ -1,10 +1,10 @@
 # The program that runs on your computer
 
-Installed as the `lego-arm` command (`uv pip install -e .` from the repo root).
+Installed as the `lego-arm` command (`uv pip install -e plugin -e .` from the repo root). It builds on the
+[`plugin/`](../plugin/README.md) package for the hub link.
 
 | Module | What it does |
 | --- | --- |
-| `bluetooth.py` | Uploads `client/receiver.py` to the hub, sends joint targets, reads joint angles |
 | `camera.py` | Webcam reader and block detection |
 | `arm.py` | Stand calibration, motions, scripted pick and place, `connect_arm()` |
 | `policy.py` | Runs the trained SmolVLA policy (`Session.move_to(stand)`) |

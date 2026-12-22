@@ -9,7 +9,7 @@ Build Instructions: https://www.onekitprojects.com/51515/4-motor-arm
 Model: [f0000/lego_pick_place_smolvla](https://huggingface.co/f0000/lego_pick_place_smolvla) ·
 Dataset: [f0000/lego_pick_place_instruct_v2](https://huggingface.co/datasets/f0000/lego_pick_place_instruct_v2)
 
-- [`client/`](client/README.md) runs on the LEGO hub and moves the motors to the targets it receives over Bluetooth.
+- [`plugin/`](plugin/README.md) is the LeRobot robot plugin, published as `lerobot-robot-lego-4-motor-arm`. It has the Bluetooth link and the program that runs on the LEGO hub, so anyone with this arm can use it from LeRobot.
 - [`server/`](server/README.md) runs on your computer
 
 This has only been tested on MacOS Golden Gate 27.3 on a Macbook Air M1.
@@ -18,10 +18,10 @@ This has only been tested on MacOS Golden Gate 27.3 on a Macbook Air M1.
 
 1. **Install** (macOS, Python 3.12, [uv](https://docs.astral.sh/uv/)):
    ```zsh
-   uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e .
+   uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e plugin -e .
    source .venv/bin/activate
    ```
-2. **Hub firmware** (once): install Pybricks, see [`client/README.md`](client/README.md).
+2. **Hub firmware** (once): install Pybricks, see [`plugin/README.md`](plugin/README.md).
 3. **Model:**
    ```zsh
    hf download f0000/lego_pick_place_smolvla --include "checkpoints/v2_006000/*" --local-dir outputs/smolvla_hf

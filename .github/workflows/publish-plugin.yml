@@ -1,0 +1,50 @@
+name: Publish plugin to PyPI
+
+# Release: bump `version` in plugin/pyproject.toml, merge, then push a tag that matches it:
+#   git tag plugin-v0.1.0 && git push origin plugin-v0.1.0
+on:
+  push:
+    tags: ["plugin-v*"]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          activate-environment: true
+          enable-cache: true
+          cache-dependency-glob: plugin/pyproject.toml
+      - name: The tag matches the package version
+        run: |
+          version=$(python -c "import tomllib; print(tomllib.load(open('plugin/pyproject.toml','rb'))['project']['version'])")
+          test "plugin-v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME does not match version $version"; exit 1; }
+      - name: Build
+        run: uv build plugin
+      - name: Check the package
+        run: |
+          uvx twine check plugin/dist/*
+          unzip -l plugin/dist/*.whl | grep -q "lerobot_robot_lego_4_motor_arm/receiver.py"
+      - name: Test the built wheel
+        run: |
+          uv pip install --torch-backend cpu plugin/dist/*.whl pytest
+          pytest -q plugin/tests
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: plugin/dist/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write  # PyPI trusted publishing: no API token is stored in GitHub
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1

@@ -21,8 +21,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from lerobot_robot_lego_4_motor_arm.hub import KEYS
+
 from .arm import CLOSE, HOLDING_MAX, STANDS, connect_arm, stand_name
-from .bluetooth import KEYS
 
 DEFAULT_POLICY = str(Path(__file__).resolve().parents[1] / "outputs/smolvla_hf/checkpoints/v2_006000")
 IMG_W, IMG_H = 640, 360  # dataset image size

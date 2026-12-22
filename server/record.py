@@ -18,8 +18,9 @@ from pathlib import Path
 
 import numpy as np
 
+from lerobot_robot_lego_4_motor_arm.hub import KEYS
+
 from .arm import STANDS, Arm, connect_arm
-from .bluetooth import KEYS
 from .camera import Camera
 from .policy import FPS, IMG_H, IMG_W, dataset_image, instruction
 

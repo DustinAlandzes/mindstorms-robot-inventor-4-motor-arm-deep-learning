@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+# LeRobot finds plugins by this exact spelling (underscores): it imports installed packages
+# whose name starts with "lerobot_robot_". `pip install lerobot-robot-lego-4-motor-arm` works too.
+name = "lerobot_robot_lego_4_motor_arm"
+version = "0.1.0"
+description = "LeRobot robot plugin for the LEGO Mindstorms Robot Inventor 4-motor arm (Pybricks over Bluetooth)"
+readme = "README.md"
+requires-python = ">=3.12"
+keywords = ["lerobot", "robotics", "lego", "mindstorms", "pybricks"]
+classifiers = [
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    "lerobot>=0.6.1,<0.7",
+    "pybricksdev>=2.3,<3",
+]
+
+[project.urls]
+Homepage = "https://github.com/DustinAlandzes/mindstorms-robot-inventor-4-motor-arm-deep-learning"
+
+[tool.setuptools]
+packages = ["lerobot_robot_lego_4_motor_arm"]
+
+[tool.setuptools.package-data]
+lerobot_robot_lego_4_motor_arm = ["receiver.py"]  # the program the hub runs
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["*_test.py"]

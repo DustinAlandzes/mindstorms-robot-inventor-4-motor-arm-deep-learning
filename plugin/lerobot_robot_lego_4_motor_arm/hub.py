@@ -1,6 +1,6 @@
 """Bluetooth connection to the hub and the packet format.
 
-The hub runs `client/receiver.py` (Pybricks). Packets:
+The hub runs `receiver.py` (Pybricks, in this package). Packets:
 - PC -> hub: 16 bytes, four big-endian float32 joint targets (base, shoulder, wrist, gripper).
 - hub -> PC: after the line `stream_start`, 17-byte packets: `O` + the measured angles.
 """
@@ -14,9 +14,17 @@ import time
 from pathlib import Path
 
 KEYS = ("base_pan.pos", "shoulder_tilt.pos", "wrist_roll.pos", "gripper.pos")
-# client/receiver.py's startup pose: shoulder raised first, then base and wrist to 0, claw at -50.
+# receiver.py's startup pose: shoulder raised first, then base and wrist to 0, claw at -50.
 DEFAULT_POSE = {"base_pan.pos": 0.0, "shoulder_tilt.pos": -95.0, "wrist_roll.pos": 0.0, "gripper.pos": -50.0}
-RECEIVER = Path(__file__).resolve().parents[1] / "client" / "receiver.py"
+RECEIVER = Path(__file__).resolve().parent / "receiver.py"
+# Travel limits in motor degrees. receiver.py clamps to the same values on the hub (it can't
+# import this module); a test keeps the two in step.
+LIMITS = {
+    "base_pan.pos": (-270.0, 270.0),
+    "shoulder_tilt.pos": (-150.0, 60.0),
+    "wrist_roll.pos": (-180.0, 180.0),
+    "gripper.pos": (-170.0, 21.0),
+}
 
 FORMAT = "!ffff"
 SIZE = struct.calcsize(FORMAT)  # 16
@@ -30,6 +38,18 @@ def pack(joints: dict[str, float]) -> bytes:
 
 def unpack(payload: bytes) -> dict[str, float]:
     return dict(zip(KEYS, struct.unpack(FORMAT, payload), strict=True))
+
+
+def clamp(joints: dict[str, float], limits: dict = LIMITS) -> dict[str, float]:
+    """`joints` limited to the travel range. Raises ValueError on NaN."""
+    out = {}
+    for key in KEYS:
+        value = float(joints[key])
+        if value != value:  # NaN
+            raise ValueError(f"{key} is NaN")
+        lo, hi = limits[key]
+        out[key] = min(hi, max(lo, value))
+    return out
 
 
 class PacketParser:
@@ -107,6 +127,10 @@ class Hub:
         if not self._first_packet.wait(first_packet_timeout_s):
             self.close()
             raise RuntimeError("the hub program started but sent no data")
+
+    @property
+    def connected(self) -> bool:
+        return self._hub is not None
 
     def joints(self) -> dict[str, float]:
         with self._lock:
